@@ -22,5 +22,9 @@ public class EditorPluginGameUiModule : ModuleRules
         // The animation panel's clip list, strips and track view are engine-drawn: EditorUi.
         PlasmaPackageSdk.AddImportLibrary(this, context, "plEditorUi");
         PlasmaPackageSdk.AddPackagePluginImport(this, context, "Source/EnginePluginGameUi", "plEnginePluginGameUi");
+
+        // Each editor dialog and view keeps its own file-local layout constants under the same names (s_fTop, s_fWidth,
+        // s_szOk), which collide when they share a unity batch.
+        UseUnityBuild = false;
     }
 }
