@@ -2085,7 +2085,7 @@ namespace
     }
     else if (sTag == "path")
     {
-      pType = plGetStaticRTTI<plUiPath>();
+      pType = plGetStaticRTTI<plUiPathElement>();
     }
     else if (sTag == "progress")
     {
@@ -2387,7 +2387,7 @@ namespace
       return;
     }
 
-    if (pType == plGetStaticRTTI<plUiPath>())
+    if (pType == plGetStaticRTTI<plUiPathElement>())
     {
       pIr->Set("PathData", node.GetAttribute("d"));
       pIr->Set("Stretch", (plInt32)plUiPathStretch::Uniform);

@@ -30,7 +30,7 @@ namespace plGameUiEditor
       return IconPath("TypeMeter");
     if (pType->IsDerivedFrom<plUiImage>())
       return IconPath("TypeImage");
-    if (pType->IsDerivedFrom<plUiPath>())
+    if (pType->IsDerivedFrom<plUiPathElement>())
       return IconPath("TypePath");
     if (pType->IsDerivedFrom<plUiStackPanel>())
       return IconPath("TypeStack");

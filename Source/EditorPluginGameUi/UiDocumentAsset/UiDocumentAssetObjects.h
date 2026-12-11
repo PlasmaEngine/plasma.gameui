@@ -38,5 +38,5 @@ public:
   plHybridArray<plUiElement*, 4> m_Children;
 
   /// Named keyframe animation clips, edited in the Animation timeline panel.
-  plHybridArray<plUiAnimationClip*, 2> m_Animations;
+  plHybridArray<plGameUiAnimationClip*, 2> m_Animations;
 };

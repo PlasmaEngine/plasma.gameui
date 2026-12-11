@@ -48,7 +48,7 @@ namespace
     {"GameUi.Menu.AddItemList", []() { return plGetStaticRTTI<plUiItemList>(); }},
     {"GameUi.Menu.AddSubDocument", []() { return plGetStaticRTTI<plUiSubDocument>(); }},
     {"GameUi.Menu.AddSpacer", []() { return plGetStaticRTTI<plUiSpacer>(); }},
-    {"GameUi.Menu.AddPath", []() { return plGetStaticRTTI<plUiPath>(); }},
+    {"GameUi.Menu.AddPath", []() { return plGetStaticRTTI<plUiPathElement>(); }},
   };
 
   plUInt64 IdOf(const plUuid& guid)

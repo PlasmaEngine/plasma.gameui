@@ -81,15 +81,26 @@ bool plUiFontPreviewView::LoadFont(plStringView sOutputFile)
   if (header.Read(file).Failed())
     return false;
 
+  // the descriptor is the rest of the file; Plasma UI reads it from memory
+  plUiArray<std::uint8_t> bytes;
+  {
+    plUInt8 chunk[4096];
+    while (const plUInt64 uiRead = file.ReadBytes(chunk, sizeof(chunk)))
+    {
+      bytes.insert(bytes.end(), chunk, chunk + uiRead);
+    }
+  }
+
+  plUiByteReader reader(bytes);
   plUiFontResourceDescriptor desc;
-  if (desc.Load(file).Failed() || desc.m_Glyphs.IsEmpty())
+  if (desc.Load(reader).Failed() || desc.m_Glyphs.empty())
     return false;
 
   m_uiAtlasWidth = desc.m_uiAtlasWidth;
   m_uiAtlasHeight = desc.m_uiAtlasHeight;
-  m_Atlas = desc.m_AtlasData;
-  m_uiGlyphs = desc.m_Glyphs.GetCount();
-  m_uiKerningPairs = desc.m_Kerning.GetCount();
+  m_Atlas = plMakeArrayPtr(desc.m_AtlasData.data(), static_cast<plUInt32>(desc.m_AtlasData.size()));
+  m_uiGlyphs = static_cast<plUInt32>(desc.m_Glyphs.size());
+  m_uiKerningPairs = static_cast<plUInt32>(desc.m_Kerning.size());
 
   // the sample keeps the characters the font has
   plHashSet<plUInt32> baked;

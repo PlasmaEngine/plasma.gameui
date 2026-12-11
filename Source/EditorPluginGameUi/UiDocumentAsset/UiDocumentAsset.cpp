@@ -27,11 +27,11 @@ namespace
     return uiCount;
   }
 
-  plUInt32 CountClipsNamed(plArrayPtr<plUiAnimationClip* const> clips, plStringView sName)
+  plUInt32 CountClipsNamed(plArrayPtr<plGameUiAnimationClip* const> clips, plStringView sName)
   {
     plUInt32 uiCount = 0;
 
-    for (const plUiAnimationClip* pClip : clips)
+    for (const plGameUiAnimationClip* pClip : clips)
     {
       if (pClip != nullptr && pClip->m_sName == sName)
         ++uiCount;
@@ -49,7 +49,7 @@ namespace
     {
       for (plUInt32 uiReaction = 0; uiReaction < pSubDocument->m_Reactions.GetCount(); ++uiReaction)
       {
-        const plUiEventReaction* pReaction = pSubDocument->m_Reactions[uiReaction];
+        const plGameUiEventReaction* pReaction = pSubDocument->m_Reactions[uiReaction];
         if (pReaction == nullptr)
           continue;
 
@@ -60,7 +60,7 @@ namespace
 
         for (plUInt32 uiEarlier = 0; uiEarlier < uiReaction; ++uiEarlier)
         {
-          const plUiEventReaction* pEarlier = pSubDocument->m_Reactions[uiEarlier];
+          const plGameUiEventReaction* pEarlier = pSubDocument->m_Reactions[uiEarlier];
           if (pEarlier != nullptr && !pReaction->m_sEvent.IsEmpty() && pEarlier->m_sEvent == pReaction->m_sEvent)
           {
             plLog::Warning("UI document '{}': Sub-Document '{}' has duplicate reactions for '{}'; only the first will execute.",
@@ -74,7 +74,7 @@ namespace
           plLog::Warning("UI document '{}': Sub-Document '{}' reaction '{}' has no actions.", sDocumentPath, pSubDocument->m_sName, pReaction->m_sEvent);
         }
 
-        for (const plUiEventAction* pAction : pReaction->m_Actions)
+        for (const plGameUiEventAction* pAction : pReaction->m_Actions)
         {
           if (pAction == nullptr)
             continue;
@@ -152,13 +152,13 @@ namespace
     }
 
     // animation clips
-    for (const plUiAnimationClip* pClip : properties.m_Animations)
+    for (const plGameUiAnimationClip* pClip : properties.m_Animations)
     {
       if (pClip == nullptr)
         continue;
 
       void* pClone = plReflectionSerializer::Clone(pClip, pClip->GetDynamicRTTI());
-      out_desc.m_Clips.PushBack(static_cast<plUiAnimationClip*>(pClone));
+      out_desc.m_Clips.PushBack(static_cast<plGameUiAnimationClip*>(pClone));
     }
   }
 

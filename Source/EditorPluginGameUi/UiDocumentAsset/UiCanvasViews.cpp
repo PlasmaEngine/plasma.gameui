@@ -456,7 +456,7 @@ void plUiRulerView::Draw()
       writer.PopClip();
   }
 
-  writer.Publish(GetSurface()->GetBlackboard(), s_sRulerDrawing);
+  plUiPublishDrawList(GetSurface()->GetBlackboard(), s_sRulerDrawing, writer);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -609,5 +609,5 @@ void plUiCanvasStatusRow::Draw()
       DrawSegmentsRightAligned(writer, segments, fRight, vSize.y, Dim(), Muted());
   }
 
-  writer.Publish(GetSurface()->GetBlackboard(), s_sStatusDrawing);
+  plUiPublishDrawList(GetSurface()->GetBlackboard(), s_sStatusDrawing, writer);
 }

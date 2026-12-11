@@ -41,7 +41,7 @@ plUiPaletteView::plUiPaletteView()
   };
 
   addGroup("GameUi.Palette.GroupContainers", {plGetStaticRTTI<plUiPanel>(), plGetStaticRTTI<plUiStackPanel>(), plGetStaticRTTI<plUiGridPanel>(), plGetStaticRTTI<plUiScrollView>()});
-  addGroup("GameUi.Palette.GroupVisual", {plGetStaticRTTI<plUiImage>(), plGetStaticRTTI<plUiText>(), plGetStaticRTTI<plUiPath>()});
+  addGroup("GameUi.Palette.GroupVisual", {plGetStaticRTTI<plUiImage>(), plGetStaticRTTI<plUiText>(), plGetStaticRTTI<plUiPathElement>()});
   addGroup("GameUi.Palette.GroupControls", {plGetStaticRTTI<plUiButton>(), plGetStaticRTTI<plUiToggle>(), plGetStaticRTTI<plUiSlider>(), plGetStaticRTTI<plUiTextInput>(), plGetStaticRTTI<plUiProgressBar>(), plGetStaticRTTI<plUiItemList>()});
   addGroup("GameUi.Palette.GroupAdvanced", {plGetStaticRTTI<plUiSubDocument>(), plGetStaticRTTI<plUiSpacer>()});
 

@@ -149,7 +149,7 @@ void plUiImportWriter::WriteElement(plDocument& ref_doc, const plDocumentObject*
 
   for (const plUiImportEventReaction& reaction : node.m_Reactions)
   {
-    plDocumentObject* pReactionObject = pManager->CreateObject(plGetStaticRTTI<plUiEventReaction>());
+    plDocumentObject* pReactionObject = pManager->CreateObject(plGetStaticRTTI<plGameUiEventReaction>());
     if (pReactionObject == nullptr)
       continue;
 
@@ -158,7 +158,7 @@ void plUiImportWriter::WriteElement(plDocument& ref_doc, const plDocumentObject*
 
     for (const plUiImportEventAction& action : reaction.m_Actions)
     {
-      plDocumentObject* pActionObject = pManager->CreateObject(plGetStaticRTTI<plUiEventAction>());
+      plDocumentObject* pActionObject = pManager->CreateObject(plGetStaticRTTI<plGameUiEventAction>());
       if (pActionObject == nullptr)
         continue;
 
@@ -181,7 +181,7 @@ void plUiImportWriter::WriteElement(plDocument& ref_doc, const plDocumentObject*
 void plUiImportWriter::WriteAnimation(plDocument& ref_doc, const plDocumentObject* pProperties, const plUiImportAnimation& animation, plStringView sSourcePath)
 {
   plDocumentObjectManager* pManager = ref_doc.GetObjectManager();
-  plDocumentObject* pClipObject = pManager->CreateObject(plGetStaticRTTI<plUiAnimationClip>());
+  plDocumentObject* pClipObject = pManager->CreateObject(plGetStaticRTTI<plGameUiAnimationClip>());
   if (pClipObject == nullptr)
   {
     m_Report.Warning(sSourcePath, "Could not create an imported animation clip.");
@@ -200,7 +200,7 @@ void plUiImportWriter::WriteAnimation(plDocument& ref_doc, const plDocumentObjec
 
   for (const plUiImportAnimTrack& track : animation.m_Tracks)
   {
-    plDocumentObject* pTrackObject = pManager->CreateObject(plGetStaticRTTI<plUiAnimTrack>());
+    plDocumentObject* pTrackObject = pManager->CreateObject(plGetStaticRTTI<plGameUiAnimTrack>());
     if (pTrackObject == nullptr)
       continue;
 
@@ -212,7 +212,7 @@ void plUiImportWriter::WriteAnimation(plDocument& ref_doc, const plDocumentObjec
 
     for (const plUiImportAnimKey& key : track.m_Keys)
     {
-      plDocumentObject* pKeyObject = pManager->CreateObject(plGetStaticRTTI<plUiAnimKey>());
+      plDocumentObject* pKeyObject = pManager->CreateObject(plGetStaticRTTI<plGameUiAnimKey>());
       if (pKeyObject == nullptr)
         continue;
 

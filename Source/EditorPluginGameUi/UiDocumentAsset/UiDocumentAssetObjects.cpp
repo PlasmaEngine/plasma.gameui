@@ -40,7 +40,7 @@ plUiDocumentAssetProperties::~plUiDocumentAssetProperties()
 
   m_Children.Clear();
 
-  for (plUiAnimationClip* pClip : m_Animations)
+  for (plGameUiAnimationClip* pClip : m_Animations)
   {
     PL_DEFAULT_DELETE(pClip);
   }

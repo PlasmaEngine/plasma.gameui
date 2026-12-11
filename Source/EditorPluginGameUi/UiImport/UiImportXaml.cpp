@@ -2066,7 +2066,7 @@ namespace
     }
     else if (sTag == "Path" || sTag == "Polygon" || sTag == "Polyline")
     {
-      pType = plGetStaticRTTI<plUiPath>(); // real vector geometry (tessellated fill)
+      pType = plGetStaticRTTI<plUiPathElement>(); // real vector geometry (tessellated fill)
     }
     else if (sTag == "Rectangle" || sTag == "Ellipse" || sTag == "Line")
     {
@@ -2536,8 +2536,8 @@ namespace
       return;
     }
 
-    // ————— vector shapes (Path/Polygon -> tessellated plUiPath) —————
-    if (pType == plGetStaticRTTI<plUiPath>())
+    // ————— vector shapes (Path/Polygon -> tessellated plUiPathElement) —————
+    if (pType == plGetStaticRTTI<plUiPathElement>())
     {
       if (!eff.Get("Fill").IsEmpty())
         ApplyVisualBrush(*pIr, eff.Get("Fill"), ctx, sPath);

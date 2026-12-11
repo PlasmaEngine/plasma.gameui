@@ -415,7 +415,7 @@ namespace
 
       if (bHasGeometry)
       {
-        pType = plGetStaticRTTI<plUiPath>();
+        pType = plGetStaticRTTI<plUiPathElement>();
       }
       else if (pFile != nullptr && !pFile->IsEmpty())
       {
@@ -535,7 +535,7 @@ namespace
       return;
     }
 
-    if (bIsVector && pType == plGetStaticRTTI<plUiPath>())
+    if (bIsVector && pType == plGetStaticRTTI<plUiPathElement>())
     {
       // combine all fill-geometry subpaths into one path-data string; the geometry is in
       // the node's local space, so Fill stretch maps it exactly onto the element rect
