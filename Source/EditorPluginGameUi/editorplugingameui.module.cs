@@ -12,8 +12,8 @@ public class EditorPluginGameUiModule : ModuleRules
         PlasmaPackageSdk.ConfigureEditorSdkConsumer(this, context);
         PlasmaPackageSdk.ConfigureAssetsBuiltIn(this, context);
 
-        // UiFontAsset rasterises glyphs with FreeType, vendored by RmlUi and read out of the SDK.
-        var freetype = Path.Combine(PlasmaPackageSdk.Root, "Code", "ThirdParty", "RmlUi", "Dependencies", "freetype");
+        // UiFontAsset rasterises glyphs with FreeType, which the SDK vendors as its own third-party module.
+        var freetype = Path.Combine(PlasmaPackageSdk.Root, "Code", "ThirdParty", "FreeType");
         PrivateIncludePaths.Add(Path.Combine(freetype, "include"));
         PrivateLibraries.Add(Path.Combine(freetype, "win", "x64", "freetype.lib"));
         PlasmaPackageFreetype.StageRuntime(context);

@@ -143,7 +143,7 @@ namespace
         if (kerning.x != 0)
         {
           const plUInt64 uiKey = (static_cast<plUInt64>(glyphs[i].m_uiCodepoint) << 32) | glyphs[j].m_uiCodepoint;
-          out_desc.m_Kerning.Insert(uiKey, kerning.x / 64.0f);
+          out_desc.m_Kerning[uiKey] = kerning.x / 64.0f;
         }
       }
     }
@@ -305,11 +305,11 @@ namespace
     // blit into the atlas and build the glyph table
     out_desc.m_uiAtlasWidth = uiAtlasSize;
     out_desc.m_uiAtlasHeight = uiAtlasSize;
-    out_desc.m_AtlasData.SetCount(uiAtlasSize * uiAtlasSize); // zero-initialized = fully outside
+    out_desc.m_AtlasData.resize(static_cast<std::size_t>(uiAtlasSize) * uiAtlasSize); // zero-initialized = fully outside
 
     const auto& packedTextures = packer.GetTextures();
 
-    out_desc.m_Glyphs.Reserve(glyphs.GetCount());
+    out_desc.m_Glyphs.reserve(glyphs.GetCount());
 
     for (plUInt32 i = 0; i < glyphs.GetCount(); ++i)
     {
@@ -318,13 +318,13 @@ namespace
 
       for (plUInt32 row = 0; row < baked.m_uiHeight; ++row)
       {
-        plMemoryUtils::Copy(out_desc.m_AtlasData.GetData() + (vPos.y + row) * uiAtlasSize + vPos.x, baked.m_Bitmap.GetData() + row * baked.m_uiWidth, baked.m_uiWidth);
+        plMemoryUtils::Copy(out_desc.m_AtlasData.data() + (vPos.y + row) * uiAtlasSize + vPos.x, baked.m_Bitmap.GetData() + row * baked.m_uiWidth, baked.m_uiWidth);
       }
 
-      plUiFontGlyph& glyph = out_desc.m_Glyphs.ExpandAndGetRef();
+      plUiFontGlyph& glyph = out_desc.m_Glyphs.emplace_back();
       glyph.m_uiCodepoint = baked.m_uiCodepoint;
       glyph.m_vAtlasPos = vPos;
-      glyph.m_vAtlasSize.Set(baked.m_uiWidth, baked.m_uiHeight);
+      glyph.m_vAtlasSize = plUiVec2U32(baked.m_uiWidth, baked.m_uiHeight);
       glyph.m_vBearing = baked.m_vBearing;
       glyph.m_fAdvance = baked.m_fAdvance;
     }
@@ -345,7 +345,12 @@ plTransformStatus plUiFontAssetDocument::InternalTransformAsset(plStreamWriter& 
   if (status.Failed())
     return status;
 
-  if (desc.Save(stream).Failed())
+  // Plasma UI writes the descriptor to memory; the stream gets the bytes
+  plUiArray<std::uint8_t> bytes;
+  plUiByteWriter writer(bytes);
+  desc.Save(writer);
+
+  if (stream.WriteBytes(bytes.data(), bytes.size()).Failed())
     return plStatus("Failed to write UI font resource");
 
   return plStatus(PL_SUCCESS);

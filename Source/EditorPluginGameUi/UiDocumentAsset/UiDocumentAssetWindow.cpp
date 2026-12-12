@@ -2651,7 +2651,7 @@ void plUiDocumentAssetDocumentWindow::OnAddClipRequested()
   pAccessor->StartTransaction("Add UI Animation Clip");
 
   plUuid clipGuid = plUuid::MakeUuid();
-  if (pAccessor->AddObjectByName(pProperties, "Animations", pAccessor->GetCountByName(pProperties, "Animations"), plGetStaticRTTI<plUiAnimationClip>(), clipGuid).Failed())
+  if (pAccessor->AddObjectByName(pProperties, "Animations", pAccessor->GetCountByName(pProperties, "Animations"), plGetStaticRTTI<plGameUiAnimationClip>(), clipGuid).Failed())
   {
     pAccessor->CancelTransaction();
     return;
@@ -2740,7 +2740,7 @@ void plUiDocumentAssetDocumentWindow::OnAddTrackRequested(const plUuid& clipGuid
   pAccessor->StartTransaction("Add UI Animation Track");
 
   plUuid trackGuid = plUuid::MakeUuid();
-  if (pAccessor->AddObjectByName(pClip, "Tracks", pAccessor->GetCountByName(pClip, "Tracks"), plGetStaticRTTI<plUiAnimTrack>(), trackGuid).Failed())
+  if (pAccessor->AddObjectByName(pClip, "Tracks", pAccessor->GetCountByName(pClip, "Tracks"), plGetStaticRTTI<plGameUiAnimTrack>(), trackGuid).Failed())
   {
     pAccessor->CancelTransaction();
     return;
@@ -2757,7 +2757,7 @@ void plUiDocumentAssetDocumentWindow::OnAddTrackRequested(const plUuid& clipGuid
     for (plUInt32 i = 0; i < 2; ++i)
     {
       plUuid keyGuid = plUuid::MakeUuid();
-      if (pAccessor->AddObjectByName(pTrack, "Keys", i, plGetStaticRTTI<plUiAnimKey>(), keyGuid).Succeeded())
+      if (pAccessor->AddObjectByName(pTrack, "Keys", i, plGetStaticRTTI<plGameUiAnimKey>(), keyGuid).Succeeded())
       {
         if (const plDocumentObject* pKey = GetDocument()->GetObjectManager()->GetObject(keyGuid))
         {
@@ -2801,7 +2801,7 @@ void plUiDocumentAssetDocumentWindow::OnAddKeyRequested(const plUuid& trackGuid,
   pAccessor->StartTransaction("Add UI Animation Key");
 
   plUuid keyGuid = plUuid::MakeUuid();
-  if (pAccessor->AddObjectByName(pTrack, "Keys", pAccessor->GetCountByName(pTrack, "Keys"), plGetStaticRTTI<plUiAnimKey>(), keyGuid).Failed())
+  if (pAccessor->AddObjectByName(pTrack, "Keys", pAccessor->GetCountByName(pTrack, "Keys"), plGetStaticRTTI<plGameUiAnimKey>(), keyGuid).Failed())
   {
     pAccessor->CancelTransaction();
     return;

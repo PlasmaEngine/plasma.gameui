@@ -24,8 +24,7 @@ public static class PlasmaPackageFreetype
             return;
         }
 
-        // RmlUi's vendored FreeType, read out of the SDK. It stays in the engine because this is
-        // not the only consumer - the engine keeps it for exactly this reason.
+        // The SDK's vendored FreeType. It stays in the engine because this is not the only consumer.
         var source = Path.Combine(PlasmaPackageSdk.Root, "Code", "ThirdParty", "FreeType");
         var target = PlasmaPackageSdk.PackageBinaryDirectory(context);
 
