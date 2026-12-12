@@ -5,13 +5,13 @@
 
 namespace
 {
-  float TriangleArea(const plDynamicArray<plVec2>& triangles)
+  float TriangleArea(const plUiArray<plUiVec2>& triangles)
   {
     float fArea = 0.0f;
-    for (plUInt32 i = 0; i + 2 < triangles.GetCount(); i += 3)
+    for (plUInt32 i = 0; i + 2 < triangles.size(); i += 3)
     {
-      const plVec2 a = triangles[i + 1] - triangles[i];
-      const plVec2 b = triangles[i + 2] - triangles[i];
+      const plUiVec2 a = triangles[i + 1] - triangles[i];
+      const plUiVec2 b = triangles[i + 2] - triangles[i];
       fArea += plMath::Abs(a.x * b.y - a.y * b.x) * 0.5f;
     }
     return fArea;
@@ -27,7 +27,7 @@ PL_CREATE_SIMPLE_TEST(GameUiShapes, PathFillRule)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Separate fills both subpaths")
   {
-    plUiPath path;
+    plUiPathElement path;
     path.SetPathData(szRing);
 
     plVec2 vMin, vMax;
@@ -36,7 +36,7 @@ PL_CREATE_SIMPLE_TEST(GameUiShapes, PathFillRule)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Even-odd cuts the hole")
   {
-    plUiPath path;
+    plUiPathElement path;
     path.SetPathData(szRing);
     path.SetFillRule(plUiPathFillRule::EvenOdd);
 
@@ -48,16 +48,16 @@ PL_CREATE_SIMPLE_TEST(GameUiShapes, PathFillRule)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Contours for the stroke")
   {
-    plUiPath path;
+    plUiPathElement path;
     path.SetPathData("M 0,0 L 10,0 L 10,10 Z M 0,20 L 10,20");
 
-    plArrayPtr<const plUiPath::Contour> contours;
-    const plDynamicArray<plVec2>& points = path.GetContourPoints(contours);
-    PL_TEST_INT(contours.GetCount(), 2);
+    plUiSpan<const plUiPathElement::Contour> contours;
+    const plUiArray<plUiVec2>& points = path.GetContourPoints(contours);
+    PL_TEST_INT(contours.size(), 2);
     PL_TEST_BOOL(contours[0].m_bClosed);
     PL_TEST_BOOL(!contours[1].m_bClosed);
     PL_TEST_INT(contours[1].m_uiPointCount, 2);
-    PL_TEST_INT(points.GetCount(), 5);
+    PL_TEST_INT(points.size(), 5);
   }
 }
 

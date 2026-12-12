@@ -59,7 +59,7 @@ PL_CREATE_SIMPLE_TEST(GameUiLayout, TextLayout)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Measure")
   {
-    const plVec2 vSize = plUiTextLayout::Measure(pFont.GetPointer(), "Options", Options(16.0f));
+    const plVec2 vSize = plUiTextLayout::Measure(&pFont->GetFontData(), "Options", Options(16.0f));
     PL_TEST_FLOAT(vSize.x, 7 * s_fGlyph, 0.01f);
     PL_TEST_FLOAT(vSize.y, 10.0f * 1.6f, 0.01f);
   }
@@ -69,7 +69,7 @@ PL_CREATE_SIMPLE_TEST(GameUiLayout, TextLayout)
     plUiTextLayoutOptions options = Options(16.0f);
     options.m_fLetterSpacing = 2.0f;
     options.m_fLineHeightScale = 1.5f;
-    const plVec2 vSize = plUiTextLayout::Measure(pFont.GetPointer(), "Back\nApply", options);
+    const plVec2 vSize = plUiTextLayout::Measure(&pFont->GetFontData(), "Back\nApply", options);
     PL_TEST_FLOAT(vSize.x, 5 * (s_fGlyph + 2.0f), 0.01f);
     PL_TEST_FLOAT(vSize.y, 2 * 16.0f * 1.5f, 0.01f);
   }
@@ -79,47 +79,47 @@ PL_CREATE_SIMPLE_TEST(GameUiLayout, TextLayout)
     plUiTextLayoutOptions options = Options(16.0f);
     options.m_fWrapWidth = 8.5f * s_fGlyph; // "Neues " fits, "Neues Spiel" does not
 
-    plDynamicArray<plUiTextLine> lines;
-    plUiTextLayout::Layout(*pFont.GetPointer(), "Neues Spiel", options, lines);
-    PL_TEST_INT(lines.GetCount(), 2);
+    plUiArray<plUiTextLine> lines;
+    plUiTextLayout::Layout(pFont->GetFontData(), "Neues Spiel", options, lines);
+    PL_TEST_INT(lines.size(), 2);
     PL_TEST_FLOAT(lines[0].m_fWidth, 5 * s_fGlyph, 0.01f);
-    PL_TEST_INT(lines[1].m_Glyphs.GetCount(), 5);
+    PL_TEST_INT(lines[1].m_Glyphs.size(), 5);
     PL_TEST_FLOAT(lines[1].m_Glyphs[0].m_fPenX, 0.0f, 0.01f);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Missing glyphs")
   {
     // "続ける Ok"
-    plHashSet<plUInt32> missing;
-    plUiTextLayout::CollectMissingGlyphs(*pFont.GetPointer(), "\xE7\xB6\x9A\xE3\x81\x91\xE3\x82\x8B Ok", missing);
-    PL_TEST_INT(missing.GetCount(), 3);
-    PL_TEST_BOOL(missing.Contains(0x7D9A));
+    std::unordered_set<std::uint32_t, std::hash<std::uint32_t>, std::equal_to<std::uint32_t>, plUiStdAllocator<std::uint32_t>> missing;
+    plUiTextLayout::CollectMissingGlyphs(pFont->GetFontData(), "\xE7\xB6\x9A\xE3\x81\x91\xE3\x82\x8B Ok", missing);
+    PL_TEST_INT(missing.size(), 3);
+    PL_TEST_BOOL(missing.count(0x7D9A) != 0);
 
     // a missing character still advances half an em
-    const plVec2 vSize = plUiTextLayout::Measure(pFont.GetPointer(), "\xE7\xB6\x9A", Options(16.0f));
+    const plVec2 vSize = plUiTextLayout::Measure(&pFont->GetFontData(),"\xE7\xB6\x9A", Options(16.0f));
     PL_TEST_FLOAT(vSize.x, 0.5f * 16.0f, 0.01f);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Shrink size")
   {
     bool bFits = false;
-    const float fSize = plUiTextLayout::ComputeShrinkSize(pFont.GetPointer(), "Einstellungen", Options(16.0f), false, plVec2(130.0f, 40.0f), 10.0f, &bFits);
+    const float fSize = plUiTextLayout::ComputeShrinkSize(&pFont->GetFontData(), "Einstellungen", Options(16.0f), false, plVec2(130.0f, 40.0f), 10.0f, &bFits);
     PL_TEST_BOOL(bFits);
     PL_TEST_FLOAT(fSize, 16.0f, 0.01f); // 13 * 0.6 * 16 = 124.8 fits 130
 
-    const float fSmaller = plUiTextLayout::ComputeShrinkSize(pFont.GetPointer(), "Einstellungen", Options(16.0f), false, plVec2(100.0f, 40.0f), 10.0f, &bFits);
+    const float fSmaller = plUiTextLayout::ComputeShrinkSize(&pFont->GetFontData(), "Einstellungen", Options(16.0f), false, plVec2(100.0f, 40.0f), 10.0f, &bFits);
     PL_TEST_BOOL(bFits);
     PL_TEST_FLOAT(fSmaller, 12.0f, 0.01f); // 13 * 0.6 * 12 = 93.6; 13 px would need 101.4
 
-    plUiTextLayout::ComputeShrinkSize(pFont.GetPointer(), "Einstellungen", Options(16.0f), false, plVec2(60.0f, 40.0f), 10.0f, &bFits);
+    plUiTextLayout::ComputeShrinkSize(&pFont->GetFontData(), "Einstellungen", Options(16.0f), false, plVec2(60.0f, 40.0f), 10.0f, &bFits);
     PL_TEST_BOOL(!bFits);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Pseudo-localization")
   {
-    plStringBuilder sPseudo;
+    plUiString sPseudo;
     plUiPseudoLocalize("Options", 0.4f, sPseudo);
-    PL_TEST_STRING(sPseudo, "[\xC3\x96\xC3\xBE\xC5\xA3\xC3\xAE\xC3\xB6\xC3\xB1\xC5\xA1 ~~~]"); // [Öþţîöñš ~~~]
+    PL_TEST_STRING(sPseudo.c_str(),"[\xC3\x96\xC3\xBE\xC5\xA3\xC3\xAE\xC3\xB6\xC3\xB1\xC5\xA1 ~~~]"); // [Öþţîöñš ~~~]
   }
 }
 
@@ -232,9 +232,9 @@ PL_CREATE_SIMPLE_TEST(GameUiLayout, FitContent)
     // pseudo-localized: measured like the pseudo text itself (the test font lacks most accented letters)
     context.m_pTranslator = nullptr;
     context.m_fPseudoExpansion = 0.4f;
-    plStringBuilder sPseudo;
+    plUiString sPseudo;
     plUiPseudoLocalize("Menu.Options", 0.4f, sPseudo);
-    const float fPseudoWidth = plUiTextLayout::Measure(pFont.GetPointer(), sPseudo, Options(16.0f)).x;
+    const float fPseudoWidth = plUiTextLayout::Measure(&pFont->GetFontData(), sPseudo, Options(16.0f)).x;
     PL_TEST_FLOAT(plUiLayout::ComputeFitSize(pButton, &context).x, fPseudoWidth + 32.0f, 0.01f);
   }
 }

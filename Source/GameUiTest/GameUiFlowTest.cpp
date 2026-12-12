@@ -14,13 +14,13 @@ namespace
     const plSharedPtr<plBlackboard>& GetLocalBlackboard() const { return m_pLocalBlackboard; }
   };
 
-  plUiEventReaction* AddReaction(plUiSubDocument& placement, plStringView sEvent, plUiEventActionType::Enum type)
+  plGameUiEventReaction* AddReaction(plUiSubDocument& placement, plStringView sEvent, plUiEventActionType::Enum type)
   {
-    plUiEventReaction* pReaction = PL_DEFAULT_NEW(plUiEventReaction);
+    plGameUiEventReaction* pReaction = PL_DEFAULT_NEW(plGameUiEventReaction);
     pReaction->m_sEvent = sEvent;
     placement.m_Reactions.PushBack(pReaction);
 
-    plUiEventAction* pAction = PL_DEFAULT_NEW(plUiEventAction);
+    plGameUiEventAction* pAction = PL_DEFAULT_NEW(plGameUiEventAction);
     pAction->m_Type = type;
     pReaction->m_Actions.PushBack(pAction);
     return pReaction;
@@ -58,7 +58,7 @@ PL_CREATE_SIMPLE_TEST(GameUi, ParentSubDocumentFlow)
     pPage->m_States.PushBack(pHide);
   }
 
-  plDynamicArray<plUiAnimationClip*> clips;
+  plDynamicArray<plGameUiAnimationClip*> clips;
   plUiBindingState binding;
   binding.SetDocument(&root, clips, 1);
 
@@ -138,21 +138,21 @@ PL_CREATE_SIMPLE_TEST(GameUi, ParentSubDocumentFlow)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Parent actions and nearest reaction routing")
   {
-    plUiAnimationClip* pClip = PL_DEFAULT_NEW(plUiAnimationClip);
+    plGameUiAnimationClip* pClip = PL_DEFAULT_NEW(plGameUiAnimationClip);
     pClip->m_sName = "ParentClip";
     pClip->m_fDuration = 1.0f;
 
-    plUiAnimTrack* pTrack = PL_DEFAULT_NEW(plUiAnimTrack);
+    plGameUiAnimTrack* pTrack = PL_DEFAULT_NEW(plGameUiAnimTrack);
     pTrack->m_sElement = "Page";
     pTrack->m_Target = plUiAnimTarget::OffsetX;
     pClip->m_Tracks.PushBack(pTrack);
 
-    plUiAnimKey* pStart = PL_DEFAULT_NEW(plUiAnimKey);
+    plGameUiAnimKey* pStart = PL_DEFAULT_NEW(plGameUiAnimKey);
     pStart->m_fTime = 0.0f;
     pStart->m_fValue = 0.0f;
     pTrack->m_Keys.PushBack(pStart);
 
-    plUiAnimKey* pEnd = PL_DEFAULT_NEW(plUiAnimKey);
+    plGameUiAnimKey* pEnd = PL_DEFAULT_NEW(plGameUiAnimKey);
     pEnd->m_fTime = 1.0f;
     pEnd->m_fValue = 100.0f;
     pTrack->m_Keys.PushBack(pEnd);
@@ -160,26 +160,26 @@ PL_CREATE_SIMPLE_TEST(GameUi, ParentSubDocumentFlow)
     clips.PushBack(pClip);
 
     plUiSubDocument outerPlacement;
-    plUiEventReaction* pOuterRoute = AddReaction(outerPlacement, "Route", plUiEventActionType::SetState);
+    plGameUiEventReaction* pOuterRoute = AddReaction(outerPlacement, "Route", plUiEventActionType::SetState);
     pOuterRoute->m_Actions[0]->m_sEntry = "RouteResult";
     pOuterRoute->m_Actions[0]->m_Value = "Outer";
 
     plUiSubDocument innerPlacement;
-    plUiEventReaction* pInnerRoute = AddReaction(innerPlacement, "Route", plUiEventActionType::SetState);
+    plGameUiEventReaction* pInnerRoute = AddReaction(innerPlacement, "Route", plUiEventActionType::SetState);
     pInnerRoute->m_Actions[0]->m_sEntry = "RouteResult";
     pInnerRoute->m_Actions[0]->m_Value = "Inner";
 
-    plUiEventReaction* pLocal = AddReaction(innerPlacement, "Local", plUiEventActionType::SetState);
+    plGameUiEventReaction* pLocal = AddReaction(innerPlacement, "Local", plUiEventActionType::SetState);
     pLocal->m_Actions[0]->m_sEntry = "LocalOnly";
     pLocal->m_Actions[0]->m_Value = 42;
 
-    plUiEventReaction* pHide = AddReaction(innerPlacement, "Hide", plUiEventActionType::Hide);
+    plGameUiEventReaction* pHide = AddReaction(innerPlacement, "Hide", plUiEventActionType::Hide);
     pHide->m_Actions[0]->m_sTarget = "Page";
-    plUiEventReaction* pToggle = AddReaction(innerPlacement, "Toggle", plUiEventActionType::ToggleVisibility);
+    plGameUiEventReaction* pToggle = AddReaction(innerPlacement, "Toggle", plUiEventActionType::ToggleVisibility);
     pToggle->m_Actions[0]->m_sTarget = "Page";
-    plUiEventReaction* pShow = AddReaction(innerPlacement, "Show", plUiEventActionType::Show);
+    plGameUiEventReaction* pShow = AddReaction(innerPlacement, "Show", plUiEventActionType::Show);
     pShow->m_Actions[0]->m_sTarget = "Page";
-    plUiEventReaction* pPlay = AddReaction(innerPlacement, "Play", plUiEventActionType::PlayClip);
+    plGameUiEventReaction* pPlay = AddReaction(innerPlacement, "Play", plUiEventActionType::PlayClip);
     pPlay->m_Actions[0]->m_sClip = "ParentClip";
 
     TestUiCanvasComponent canvas;

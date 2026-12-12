@@ -17,10 +17,10 @@ plUiFontResourceHandle plGameUiTestCreateFont(plStringView sName)
 
   auto addGlyph = [&](plUInt32 uiCodepoint)
   {
-    plUiFontGlyph& glyph = desc.m_Glyphs.ExpandAndGetRef();
+    plUiFontGlyph& glyph = desc.m_Glyphs.emplace_back();
     glyph.m_uiCodepoint = uiCodepoint;
-    glyph.m_vAtlasSize = plVec2U32(5, 8);
-    glyph.m_vBearing = plVec2(0.5f, 8.0f);
+    glyph.m_vAtlasSize = plUiVec2U32(5, 8);
+    glyph.m_vBearing = plUiVec2(0.5f, 8.0f);
     glyph.m_fAdvance = 6.0f;
   };
 
