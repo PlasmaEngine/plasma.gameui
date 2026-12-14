@@ -36,7 +36,9 @@ public:
   plUiCanvasToolBarView();
 
   /// Height of the toolbar row.
-  static constexpr float Height = 30.0f;
+  static constexpr float Height = 68.0f;
+  plDelegate<void(plStringView)> m_OnAction;
+  void SetInspection(bool active, bool frozen = false, plUInt32 bounds = 1, bool game = false);
 
   void SetDevice(plArrayPtr<const plString> choices, plInt32 iSelected);
   void SetZoom(plArrayPtr<const plString> choices, plInt32 iSelected, bool bEnabled);
@@ -61,6 +63,11 @@ private:
   };
 
   void BuildDocument();
+  void BuildStudioBar(class plUiPanel* root);
+  bool m_bInspect = false, m_bFrozen = false, m_bGame = false;
+  plUInt32 m_uiBounds = 1;
+  plDynamicArray<plString> m_Overflow;
+  float m_fMoreX = 0;
   void OpenMenu(Control control);
   void WriteToggleState(Control control);
   Choices& GetChoices(Control control);
@@ -118,6 +125,8 @@ public:
   /// The selected element ("Settings (Button)") and its rect, or a message when sRect is empty. Empty hides it.
   void SetSelection(plStringView sElement, plStringView sPosition, plStringView sSize);
   void SetMessage(plStringView sMessage);
+  void SetPath(plArrayPtr<const plString> labels);
+  plDelegate<void(plUInt32)> m_OnAncestor;
 
   /// "draw: N batches · M quads".
   void SetDrawStats(plStringView sBatches, plStringView sQuads);
@@ -138,6 +147,9 @@ private:
   plString m_sPosition;
   plString m_sSize;
   plString m_sMessage;
+  plDynamicArray<plString> m_Path;
+  plDynamicArray<plRectFloat> m_PathHits;
+  plEvent<const struct plEditorUiPointerEvent&>::Unsubscriber m_PathSubscription;
   plString m_sBatches;
   plString m_sQuads;
   plUInt32 m_uiOverflowing = 0;

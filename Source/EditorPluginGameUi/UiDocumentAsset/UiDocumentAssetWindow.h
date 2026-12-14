@@ -19,6 +19,8 @@
 #include <functional>
 
 class plEngineViewWidget;
+class plEditorUiDocumentFrame;
+class plUiStudioPanel;
 class plTranslatorFromFiles;
 class plUiBindingsView;
 class plUiHierarchyView;
@@ -34,6 +36,7 @@ class plUiDocumentAssetDocumentWindow : public plEngineDocumentWindow
 public:
   plUiDocumentAssetDocumentWindow(plAssetDocument* pDocument);
   ~plUiDocumentAssetDocumentWindow();
+  void AttachStudio(plEditorUiDocumentFrame* frame);
 
   struct ElementListEntry
   {
@@ -56,6 +59,19 @@ protected:
   virtual void ProcessMessageEventHandler(const plEditorEngineDocumentMsg* pMsg) override;
 
 private:
+  void StudioAction(plStringView action);
+  void SetInspection(bool enabled);
+  void Inspect(plStringView command, const plVariant& value = {});
+  void BuildInspectionPanels();
+  plEditorUiDocumentFrame* m_pFrame = nullptr;
+  plUiStudioPanel* m_InspectionPanels[3] = {};
+  plDynamicArray<plString> m_DesignTabs;
+  plDynamicArray<plUuid> m_DesignSelection;
+  plDynamicArray<plUInt64> m_RuntimePath;
+  plVec2 m_RuntimeSize = plVec2::MakeZero();
+  bool m_bInspect = false;
+  bool m_bWasReadOnly = false;
+  bool m_bGameRunning = false;
   void SendRedrawMsg();
 
   /// \brief Pushes the current widget tree into the engine process resource, so the preview updates without a transform.
@@ -93,6 +109,7 @@ private:
   bool GetSelectedElementRect(HitResult& out_result) const;
 
   void BeginDrag(const plVec2I32& viewPos);
+  void Nudge(float dx, float dy);
   void UpdateDrag(const plVec2I32& viewPos);
   void EndDrag(bool bApply);
 

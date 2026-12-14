@@ -19,6 +19,42 @@ it under `RuntimePlugins`, which is what loads it in an exported game.
 
 The manual is in `Docs/` (start at `Docs/index.html`).
 
+## UI Document workspace
+
+The native editor and engine plugins build against the same engine SDK. Development builds need the GameUI
+mirror API introduced in PlasmaEngine2 commit `68b47229a`. Rebuild both plugins and use the matching
+`plGameUiPlugin` from that engine. The editor keeps existing dock layouts. New layouts place the searchable
+hierarchy on the left, properties and layout tools on the right, and animations and data below the canvas.
+
+* **Design** — Choose **Insert** to find a widget. Drag it onto the canvas or add it under the selected
+  parent. Use the path below the canvas to select an ancestor. With the canvas focused, the arrow keys
+  nudge a free widget by one unit, or eight with Shift. Stack and grid children follow their container.
+* **Add binding** — Select the widget and property, type a new blackboard key or pick an existing one,
+  then choose **Bind property**. **Blackboard** shows the preview values and saved scenarios. A new name
+  creates a document binding and a preview entry. The game must supply the key at runtime. This action
+  leaves the shared blackboard template unchanged.
+* **Animations** — Use **New clip** to create a clip, edit triggers in Properties, and add tracks and keys
+  in the timeline. **More** holds tools that do not fit in the toolbar.
+* **Test UI** — Try the document with pointer and keyboard input against its preview blackboard.
+  Select **Design** to end the test.
+* **Play** — In development builds, starting a game in the editor switches open UI Documents to a
+  read-only mirror of the main view's screen-space GameUI canvases. Selecting Play without a running game
+  inspects the current document preview. It does not start a scene. **Stop** or Escape in the mirror
+  leaves inspection without stopping the game. Ending the game also returns to Design.
+
+Click the canvas or live hierarchy to select a widget without sending input to the player. **Pick below**
+cycles overlapping visuals. **Bounds** cycles the selected outline, all outlines and no outlines.
+The inspector shows layout, style, interaction state and bound key names. Select a layout bar or an event
+to freeze the viewer. Event selection uses the first retained sample containing that event. When several
+widgets share its target name the current selection stays in place. Step with the left and right arrows
+or choose **Go live**. The player continues while the viewer is frozen.
+
+The viewer samples at up to 10 Hz and retains up to 120 samples within a 64 MiB history budget.
+Each sample is limited to 16 screen canvases, 2,048 nodes per canvas and 16 MiB of capture data.
+The graph counts layout visits. Batches and triangles describe the extracted drawing work.
+The mirror replays UI geometry using the engine process's textures. It excludes the scene background,
+world-space panels and separately launched players. A changed texture may also change a frozen frame.
+
 ## Layout
 
 ```

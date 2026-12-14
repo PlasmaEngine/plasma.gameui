@@ -19,7 +19,7 @@ namespace
   class plUiCanvasChromeLink : public plEditorUiContent
   {
   public:
-    plUiCanvasChromeLink(plEditorUiEngineViewPanel& ref_viewPanel, const plUiDocumentAssetDocumentWindow& window)
+    plUiCanvasChromeLink(plEditorUiEngineViewPanel& ref_viewPanel, plUiDocumentAssetDocumentWindow& window)
       : plEditorUiContent("GameUi.CanvasChromeLink")
       , m_pViewPanel(&ref_viewPanel)
       , m_pWindow(&window)
@@ -35,6 +35,8 @@ namespace
 
     ~plUiCanvasChromeLink()
     {
+      if (m_pWindow)
+        m_pWindow->AttachStudio(nullptr);
       plDocumentWindow::s_Events.RemoveEventHandler(plMakeDelegate(&plUiCanvasChromeLink::DocumentWindowEventHandler, this));
     }
 
@@ -59,24 +61,26 @@ namespace
         m_pViewPanel->RemoveChild(pChild);
 
       m_Lent.Clear();
+      m_pWindow->AttachStudio(nullptr);
       m_pWindow = nullptr;
     }
 
     plEditorUiEngineViewPanel* m_pViewPanel = nullptr;
-    const plDocumentWindow* m_pWindow = nullptr;
+    plUiDocumentAssetDocumentWindow* m_pWindow = nullptr;
     plHybridArray<const plEditorUiContent*, 3> m_Lent;
   };
 
   /// The canvas's rulers and status row along the edges of the shell's view.
   void AddCanvasChrome(plEditorUiDocumentFrame& ref_frame)
   {
-    const auto* pWindow = dynamic_cast<const plUiDocumentAssetDocumentWindow*>(ref_frame.GetContextWindow());
+    auto* pWindow = dynamic_cast<plUiDocumentAssetDocumentWindow*>(ref_frame.GetContextWindow());
     plEditorUiSurface* pSurface = ref_frame.GetPanels().GetPanelSurface("View");
     auto* pViewPanel = pSurface != nullptr ? dynamic_cast<plEditorUiEngineViewPanel*>(plEditorUiContent::Find(pSurface)) : nullptr;
     if (pWindow == nullptr || pViewPanel == nullptr)
       return;
 
     pViewPanel->AddChild(plUniquePtr<plEditorUiContent>(PL_DEFAULT_NEW(plUiCanvasChromeLink, *pViewPanel, *pWindow)));
+    pWindow->AttachStudio(&ref_frame);
   }
 
   void AddUiDocumentPanels(plEditorUiDocumentFrame& ref_frame)
@@ -97,18 +101,19 @@ namespace
     panels.SetPanelIcon("SizeFit", plGameUiEditor::IconPath("FitContent"));
     panels.SetPanelIcon("TextFit", plGameUiEditor::IconPath("TextFit"));
 
-    // the canvas leads; lists to pick from on the left, what the selection is on the right, the data below
-    panels.DockPanel("Palette", "View", plEditorUiDockSide::Left, 0.2f);
-    panels.DockPanel("Hierarchy", "Palette", plEditorUiDockSide::Bottom, 0.6f);
-    panels.DockPanel("RectTransform", "Properties", plEditorUiDockSide::Top, 0.3f);
-    panels.DockPanel("SizeFit", "Properties", plEditorUiDockSide::Top, 0.22f); // between the rect transform and the properties
-    panels.DockPanel("TextFit", "Properties", plEditorUiDockSide::Bottom, 0.3f);
+    // Keep the tree and inspector full height. Reserve the canvas footer for time and data.
+    panels.DockPanel("Hierarchy", "View", plEditorUiDockSide::Left, 0.25f);
+    panels.DockPanel("Palette", "Hierarchy", plEditorUiDockSide::Tab);
+    panels.DockPanel("RectTransform", "Properties", plEditorUiDockSide::Tab);
     panels.DockPanel("Style", "Properties", plEditorUiDockSide::Tab);
-    panels.DockPanel("Bindings", "View", plEditorUiDockSide::Bottom, 0.3f);
-    panels.DockPanel("States", "Bindings", plEditorUiDockSide::Tab);
-    panels.DockPanel("Animations", "Bindings", plEditorUiDockSide::Tab);
+    panels.DockPanel("SizeFit", "Properties", plEditorUiDockSide::Tab);
+    panels.DockPanel("TextFit", "Properties", plEditorUiDockSide::Tab);
+    panels.DockPanel("Animations", "View", plEditorUiDockSide::Bottom, 0.32f);
+    panels.DockPanel("Bindings", "Animations", plEditorUiDockSide::Tab);
+    panels.DockPanel("States", "Animations", plEditorUiDockSide::Tab);
+    panels.SetCurrentPanel("Hierarchy");
     panels.SetCurrentPanel("Properties");
-    panels.SetCurrentPanel("Bindings");
+    panels.SetCurrentPanel("Animations");
   }
 
   plEngineAssetPanelsProvider s_UiDocumentPanelsProvider(plGetStaticRTTI<plUiDocumentAssetDocument>(), &AddUiDocumentPanels);

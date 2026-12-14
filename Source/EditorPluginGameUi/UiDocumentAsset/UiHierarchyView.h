@@ -9,6 +9,7 @@
 class plDocument;
 class plDocumentObject;
 class plEditorUiTree;
+class plEditorUiSearchField;
 class plRTTI;
 struct plEditorUiTreeEvent;
 
@@ -33,6 +34,7 @@ public:
 
   /// The Visible (bLock false) or Lock column of an element was clicked.
   plDelegate<void(const plUuid&, bool)> m_OnToggle;
+  plDelegate<void(const plUuid&)> m_OnBinding;
 
   plDelegate<void()> m_OnDelete;
   plDelegate<void(const plRTTI*)> m_OnAdd;
@@ -62,6 +64,7 @@ private:
   plDocument* m_pDocument = nullptr;
   plUniquePtr<Adapter> m_pAdapter;
   plUniquePtr<plEditorUiTree> m_pTree;
+  plUniquePtr<plEditorUiSearchField> m_pSearch;
   plHashTable<plUInt64, plUuid> m_ItemGuids;
   plHashTable<plUInt64, plUInt64> m_ItemParents;
   plVec2 m_vBuiltSize = plVec2::MakeZero();
