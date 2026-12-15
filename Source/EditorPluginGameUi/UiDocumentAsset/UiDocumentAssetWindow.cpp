@@ -3,6 +3,8 @@
 #include <EditorFramework/Assets/AssetCurator.h>
 #include <EditorFramework/DocumentWindow/EngineViewWidget.h>
 #include <EditorFramework/EditorApp/EditorApp.h>
+#include <EditorFramework/EngineShell/DocumentFrame.h>
+#include <EditorFramework/EngineShell/EngineShell.h>
 #include <EditorFramework/InputContexts/EditorInputContext.h>
 #include <GameUiPlugin/Resources/UiStyleResource.h>
 #include <EditorPluginGameUi/UiDocumentAsset/UiAddBindingDialog.h>
@@ -2465,16 +2467,14 @@ void plUiDocumentAssetDocumentWindow::CreateAnimationsPanel()
   { OnRemoveClipRequested(guid); };
   m_pAnimationsPanel->m_OnClipActivated = [this](const plUuid& guid)
   { OnClipActivated(guid); };
-  m_pAnimationsPanel->m_OnClipRenamed = [this](const plUuid& guid, plStringView sName)
-  { OnClipRenamed(guid, sName); };
   m_pAnimationsPanel->m_OnClipDurationChanged = [this](const plUuid& guid, float fDuration)
   { OnClipDurationChanged(guid, fDuration); };
   m_pAnimationsPanel->m_OnAddTrackRequested = [this](const plUuid& guid)
   { OnAddTrackRequested(guid); };
   m_pAnimationsPanel->m_OnRemoveTrackRequested = [this](const plUuid& guid)
   { OnRemoveTrackRequested(guid); };
-  m_pAnimationsPanel->m_OnAddKeyRequested = [this](const plUuid& guid, float fTime)
-  { OnAddKeyRequested(guid, fTime); };
+  m_pAnimationsPanel->m_OnAddKeyRequested = [this](const plUuid& guid, const plUiAnimationsPanel::KeyInfo& key)
+  { return OnAddKeyRequested(guid, key); };
   m_pAnimationsPanel->m_OnRemoveKeyRequested = [this](const plUuid& guid)
   { OnRemoveKeyRequested(guid); };
   m_pAnimationsPanel->m_OnKeyMoved = [this](const plUuid& guid, float fTime)
@@ -2491,18 +2491,6 @@ void plUiDocumentAssetDocumentWindow::CreateAnimationsPanel()
   { OnAnimationEditsBegin(sName); };
   m_pAnimationsPanel->m_OnEditsEnd = [this](bool bCommit)
   { OnAnimationEditsEnd(bCommit); };
-}
-
-void plUiDocumentAssetDocumentWindow::OnClipRenamed(const plUuid& clipGuid, plStringView sName)
-{
-  const plDocumentObject* pObj = GetDocument()->GetObjectManager()->GetObject(clipGuid);
-  if (pObj == nullptr)
-    return;
-
-  auto pAccessor = GetDocument()->GetObjectAccessor();
-  pAccessor->StartTransaction("Rename UI Animation Clip");
-  pAccessor->SetValueByName(pObj, "Name", plString(sName)).IgnoreResult();
-  pAccessor->FinishTransaction();
 }
 
 void plUiDocumentAssetDocumentWindow::OnClipDurationChanged(const plUuid& clipGuid, float fDuration)
@@ -2665,11 +2653,9 @@ void plUiDocumentAssetDocumentWindow::OnAddClipRequested()
 
   pAccessor->FinishTransaction();
 
-  // show the clip in the property grid so triggers/loop mode can be set right away
-  if (const plDocumentObject* pClip = GetDocument()->GetObjectManager()->GetObject(clipGuid))
-  {
-    GetDocument()->GetSelectionManager()->SetSelection(pClip);
-  }
+  if (m_pAnimationsPanel)
+    m_pAnimationsPanel->SelectClip(clipGuid);
+  OnClipActivated(clipGuid);
 }
 
 void plUiDocumentAssetDocumentWindow::OnRemoveClipRequested(const plUuid& clipGuid)
@@ -2693,6 +2679,15 @@ void plUiDocumentAssetDocumentWindow::OnClipActivated(const plUuid& clipGuid)
 {
   if (const plDocumentObject* pObj = GetDocument()->GetObjectManager()->GetObject(clipGuid))
   {
+    // Clip settings are edited in Properties, which may be closed or behind the Style tab.
+    if (auto* pShell = plEditorUiEngineShell::GetSingleton())
+    {
+      if (auto* pFrame = pShell->FindFrame(GetDocument()))
+      {
+        pFrame->GetPanels().OpenPanel("Properties");
+        pFrame->GetPanels().SetCurrentPanel("Properties");
+      }
+    }
     GetDocument()->GetSelectionManager()->SetSelection(pObj);
   }
 }
@@ -2769,6 +2764,8 @@ void plUiDocumentAssetDocumentWindow::OnAddTrackRequested(const plUuid& clipGuid
   }
 
   pAccessor->FinishTransaction();
+  if (m_pAnimationsPanel)
+    m_pAnimationsPanel->SelectTrack(trackGuid);
 }
 
 void plUiDocumentAssetDocumentWindow::OnRemoveTrackRequested(const plUuid& trackGuid)
@@ -2788,13 +2785,11 @@ void plUiDocumentAssetDocumentWindow::OnRemoveTrackRequested(const plUuid& track
   pAccessor->FinishTransaction();
 }
 
-void plUiDocumentAssetDocumentWindow::OnAddKeyRequested(const plUuid& trackGuid, float fTime, bool bSelectKey)
+plUuid plUiDocumentAssetDocumentWindow::OnAddKeyRequested(const plUuid& trackGuid, const plUiAnimationsPanel::KeyInfo& key)
 {
   const plDocumentObject* pTrack = GetDocument()->GetObjectManager()->GetObject(trackGuid);
   if (pTrack == nullptr)
-    return;
-
-  const float fDefaultValue = GetTargetDefaultValue(pTrack->GetTypeAccessor().GetValue("Target").ConvertTo<plInt32>());
+    return {};
 
   auto pAccessor = GetDocument()->GetObjectAccessor();
 
@@ -2804,16 +2799,21 @@ void plUiDocumentAssetDocumentWindow::OnAddKeyRequested(const plUuid& trackGuid,
   if (pAccessor->AddObjectByName(pTrack, "Keys", pAccessor->GetCountByName(pTrack, "Keys"), plGetStaticRTTI<plGameUiAnimKey>(), keyGuid).Failed())
   {
     pAccessor->CancelTransaction();
-    return;
+    return {};
   }
 
-  if (const plDocumentObject* pKey = GetDocument()->GetObjectManager()->GetObject(keyGuid))
+  const plDocumentObject* pKey = GetDocument()->GetObjectManager()->GetObject(keyGuid);
+  if (!pKey || pAccessor->SetValueByName(pKey, "Time", key.m_fTime).Failed() ||
+      pAccessor->SetValueByName(pKey, "Value", key.m_fValue).Failed() ||
+      pAccessor->SetValueByName(pKey, "Color", key.m_Color).Failed() ||
+      pAccessor->SetValueByName(pKey, "Easing", key.m_iEasing).Failed())
   {
-    pAccessor->SetValueByName(pKey, "Time", fTime).IgnoreResult();
-    pAccessor->SetValueByName(pKey, "Value", fDefaultValue).IgnoreResult();
+    pAccessor->CancelTransaction();
+    return {};
   }
 
   pAccessor->FinishTransaction();
+  return keyGuid;
 }
 
 void plUiDocumentAssetDocumentWindow::OnRemoveKeyRequested(const plUuid& keyGuid)
