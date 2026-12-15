@@ -2281,10 +2281,12 @@ namespace
 
       // inlines (Run, Bold, Italic, Underline, Hyperlink, LineBreak) become one rich text
       plStringBuilder sMarkup;
-      if (eff.Get("Text").IsEmpty() && plUiBuildInlineMarkup(node, sMarkup))
+      bool bRich = false;
+      if (eff.Get("Text").IsEmpty() && plUiBuildInlineMarkup(node, sMarkup, bRich))
       {
         pIr->Set("Text", plString(sMarkup));
-        pIr->Set("RichText", true);
+        if (bRich)
+          pIr->Set("RichText", true);
       }
       else
       {

@@ -1,6 +1,7 @@
 #include <GameUiTest/GameUiTestPCH.h>
 
 #include <Core/ResourceManager/ResourceManager.h>
+#include <Foundation/Strings/TranslationLookup.h>
 #include <GameUiPlugin/Components/UiBindingState.h>
 #include <GameUiPlugin/Elements/UiLayout.h>
 #include <GameUiPlugin/Elements/UiRichTextResolve.h>
@@ -209,6 +210,13 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
     plUiRichLayout layout;
     plUiRichTextLayout::Layout(doc, plArrayPtr<const plUiRichLayoutRun>(runs), 0.0f, 1.0f, layout);
     PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fGlyph + 20.0f, 0.01f);
+
+    // the dots after a cut image are text, from a text run, and never part of a link
+    PL_TEST_BOOL(plUiRichTextLayout::ApplyEllipsis(layout, plArrayPtr<const plUiRichLayoutRun>(runs), plVec2(2 * s_fGlyph + 5.0f, 0.0f)));
+    const plUiRichPlaced& dot = layout.m_Lines[0].m_Items.PeekBack();
+    PL_TEST_INT(dot.m_uiCodepoint, '.');
+    PL_TEST_BOOL(dot.m_bEllipsis);
+    PL_TEST_BOOL(dot.m_uiRun != 1);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Ellipsis cuts with dots")
@@ -378,6 +386,50 @@ PL_CREATE_SIMPLE_TEST(GameUiFonts, RuntimeFallback)
   }
 }
 
+PL_CREATE_SIMPLE_TEST(GameUiRichText, LiveTranslation)
+{
+  plUniquePtr<plTranslatorStorage> pOwned = PL_DEFAULT_NEW(plTranslatorStorage);
+  plTranslatorStorage* pStorage = pOwned.Borrow();
+  pStorage->StoreTranslation("Play {n}", plHashingUtils::StringHash("Menu.Play"), plTranslationUsage::Default);
+  plTranslationLookup::AddTranslator(std::move(pOwned));
+
+  plUiPanel root;
+  plUiText* pText = AddText(root, "Menu.Play", plUiFontResourceHandle(), false);
+  pText->m_bLocalized = true;
+  {
+    plUiTextArgument& argument = pText->m_Arguments.ExpandAndGetRef();
+    argument.m_sName = "n";
+    argument.m_Format = plUiTextArgumentFormat::Integer;
+  }
+
+  plDynamicArray<plGameUiAnimationClip*> clips;
+  plSharedPtr<plBlackboard> pBoard = plBlackboard::Create();
+  pBoard->SetEntryValue("n", 2);
+  plHybridArray<plSharedPtr<plBlackboard>, 1> boards;
+  boards.PushBack(pBoard);
+
+  plUiBindingState binding;
+  binding.SetBlackboards(boards);
+  binding.SetDocument(&root, clips, 1);
+  const plUiElementInstance none;
+
+  PL_TEST_BLOCK(plTestBlock::Enabled, "The translation with its argument")
+  {
+    binding.Update(plTime::MakeZero(), none, none);
+    PL_TEST_STRING(binding.GetResolved(pText)->m_sText, "Play 2");
+  }
+
+  PL_TEST_BLOCK(plTestBlock::Enabled, "Reloaded translations show without a new document")
+  {
+    pStorage->StoreTranslation("Spielen {n}", plHashingUtils::StringHash("Menu.Play"), plTranslationUsage::Default);
+    plUiBindingState::NotifyTranslationsChanged();
+    binding.Update(plTime::MakeZero(), none, none);
+    PL_TEST_STRING(binding.GetResolved(pText)->m_sText, "Spielen 2");
+  }
+
+  PL_TEST_BOOL(plTranslationLookup::RemoveTranslator(pStorage).Succeeded());
+}
+
 PL_CREATE_SIMPLE_TEST(GameUiRichText, Arguments)
 {
   plUiPanel root;
@@ -427,6 +479,27 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Arguments)
     pBoard->SetEntryValue("score", 99);
     binding.Update(plTime::MakeZero(), none, none);
     PL_TEST_STRING(binding.GetResolved(pScore)->m_sText, "Score: 99");
+  }
+
+  PL_TEST_BLOCK(plTestBlock::Enabled, "Values are not substituted again and are escaped in rich text")
+  {
+    plUiPanel other;
+    plUiText* pPlain = AddText(other, "{a} and {b}", plUiFontResourceHandle(), false);
+    pPlain->m_Arguments.ExpandAndGetRef().m_sName = "a";
+    pPlain->m_Arguments.ExpandAndGetRef().m_sName = "b";
+
+    plUiText* pRich = AddText(other, "<b>{a}</b>", plUiFontResourceHandle(), true);
+    pRich->m_Arguments.ExpandAndGetRef().m_sName = "a";
+
+    plUiBindingState state;
+    state.SetBlackboards(boards);
+    state.SetDocument(&other, clips, 1);
+    pBoard->SetEntryValue("a", "{b}<i>");
+    pBoard->SetEntryValue("b", "B");
+    state.Update(plTime::MakeZero(), none, none);
+
+    PL_TEST_STRING(state.GetResolved(pPlain)->m_sText, "{b}<i> and B");
+    PL_TEST_STRING(state.GetResolved(pRich)->m_sText, "<b>{b}&lt;i&gt;</b>");
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "A missing value keeps its placeholder and is reported")

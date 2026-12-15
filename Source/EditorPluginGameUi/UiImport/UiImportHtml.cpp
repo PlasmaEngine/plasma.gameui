@@ -2295,10 +2295,12 @@ namespace
     {
       // text with inline <b>, <i>, <a>, coloured <span>s... becomes one rich text
       plStringBuilder sMarkup;
-      if (plUiBuildInlineMarkup(node, sMarkup))
+      bool bRich = false;
+      if (plUiBuildInlineMarkup(node, sMarkup, bRich))
       {
         pIr->Set("Text", plString(sMarkup));
-        pIr->Set("RichText", true);
+        if (bRich)
+          pIr->Set("RichText", true);
       }
       else
       {

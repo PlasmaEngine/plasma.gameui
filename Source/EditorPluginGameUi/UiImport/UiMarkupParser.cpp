@@ -140,6 +140,7 @@ namespace
     {
       plStringBuilder sDecoded;
       plUiImportUtils::DecodeEntities(sRaw, sDecoded);
+      ref_node.m_sInlineText.Append(sDecoded.GetView());
 
       if (m_bLenient)
       {
@@ -210,6 +211,7 @@ namespace
           else
             szTextEnd = m_szEnd;
           stack.PeekBack()->m_sText.Append(plStringView(szStart, szTextEnd));
+          stack.PeekBack()->m_sInlineText.Append(plStringView(szStart, szTextEnd));
           continue;
         }
 
@@ -280,6 +282,7 @@ namespace
         pNode->m_sTag = sTag;
         pNode->m_pParent = stack.PeekBack();
         pNode->m_uiParentTextOffset = stack.PeekBack()->m_sText.GetElementCount();
+        pNode->m_uiParentInlineOffset = stack.PeekBack()->m_sInlineText.GetElementCount();
         stack.PeekBack()->m_Children.PushBack(pNode);
 
         ReadAttributes(*pNode);
@@ -431,58 +434,89 @@ namespace
     return sValue.StartsWith("#") ? sValue : plStringView();
   }
 
-  void AppendEscaped(plStringView sText, plStringBuilder& ref_sOut)
+  /// Writes inline text with whitespace collapsed across element boundaries: a run of spaces, tabs and newlines in the
+  /// source becomes one space, none at the start of a line. A pending space goes before an opening tag and after a
+  /// closing one, so a style or a link never starts or ends with it.
+  struct InlineWriter
   {
-    for (auto it = sText.GetIteratorFront(); it.IsValid(); ++it)
+    plStringBuilder& m_sOut;
+    bool m_bMarkup = true;
+    bool m_bAnyTag = false;
+    bool m_bLineStart = true;
+    bool m_bPendingSpace = false;
+
+    void FlushSpace()
     {
-      const plUInt32 c = it.GetCharacter();
-      if (c == '<')
-        ref_sOut.Append("&lt;");
-      else if (c == '>')
-        ref_sOut.Append("&gt;");
-      else if (c == '&')
-        ref_sOut.Append("&amp;");
-      else
-        ref_sOut.Append(c);
+      if (m_bPendingSpace)
+        m_sOut.Append(" ");
+      m_bPendingSpace = false;
     }
-  }
 
-  /// Inline pieces lose the whitespace between them when the parser collapses each one: a space comes back between
-  /// two words, not before punctuation or after a line break.
-  void AppendPiece(plStringView sPiece, plStringBuilder& ref_sOut, bool& ref_bNeedsSpace)
-  {
-    if (sPiece.IsEmpty())
-      return;
+    void Text(plStringView sText)
+    {
+      for (auto it = sText.GetIteratorFront(); it.IsValid(); ++it)
+      {
+        const plUInt32 c = it.GetCharacter();
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+        {
+          m_bPendingSpace = !m_bLineStart;
+          continue;
+        }
 
-    const char cFirst = *sPiece.GetStartPointer();
-    const bool bPunctuation = cFirst == '.' || cFirst == ',' || cFirst == ';' || cFirst == ':' || cFirst == '!' || cFirst == '?' || cFirst == ')' || cFirst == '\n';
-    if (ref_bNeedsSpace && !bPunctuation)
-      ref_sOut.Append(" ");
+        FlushSpace();
+        m_bLineStart = false;
 
-    ref_sOut.Append(sPiece);
-    ref_bNeedsSpace = !sPiece.EndsWith("\n") && !sPiece.EndsWith("(");
-  }
+        if (m_bMarkup && c == '<')
+          m_sOut.Append("&lt;");
+        else if (m_bMarkup && c == '>')
+          m_sOut.Append("&gt;");
+        else if (m_bMarkup && c == '&')
+          m_sOut.Append("&amp;");
+        else
+          m_sOut.Append(c);
+      }
+    }
 
-  bool BuildInline(const plUiMarkupNode& node, plStringBuilder& ref_sOut, bool& ref_bNeedsSpace, bool& ref_bAnyTag)
+    void LineBreak()
+    {
+      m_sOut.Append("\n");
+      m_bPendingSpace = false;
+      m_bLineStart = true;
+    }
+
+    void Open(plStringView sTag)
+    {
+      if (sTag.IsEmpty())
+        return;
+      m_bAnyTag = true;
+      if (!m_bMarkup)
+        return;
+      FlushSpace();
+      m_sOut.Append(sTag);
+    }
+
+    void Close(plStringView sTag)
+    {
+      if (m_bMarkup)
+        m_sOut.Append(sTag);
+    }
+  };
+
+  bool BuildInline(const plUiMarkupNode& node, InlineWriter& ref_writer)
   {
     // XAML Run and TextBlock keep their text in a Text attribute
-    plStringView sOwnText = node.m_sText.GetView();
-    if (sOwnText.IsEmpty())
+    plStringView sOwnText = node.m_sInlineText.GetView();
+    if (sOwnText.IsEmpty() && node.m_Children.IsEmpty())
       sOwnText = node.GetAttribute("Text");
 
     plUInt32 uiConsumed = 0;
-    plStringBuilder sEscaped;
 
     auto appendOwn = [&](plUInt32 uiUntil)
     {
       uiUntil = plMath::Min(uiUntil, sOwnText.GetElementCount());
       if (uiUntil <= uiConsumed)
         return;
-      plStringView sPiece(sOwnText.GetStartPointer() + uiConsumed, sOwnText.GetStartPointer() + uiUntil);
-      sPiece.Trim(" ");
-      sEscaped.Clear();
-      AppendEscaped(sPiece, sEscaped);
-      AppendPiece(sEscaped, ref_sOut, ref_bNeedsSpace);
+      ref_writer.Text(plStringView(sOwnText.GetStartPointer() + uiConsumed, sOwnText.GetStartPointer() + uiUntil));
       uiConsumed = uiUntil;
     };
 
@@ -492,13 +526,11 @@ namespace
       if (kind == InlineKind::NotInline)
         return false;
 
-      appendOwn(pChild->m_uiParentTextOffset);
+      appendOwn(pChild->m_uiParentInlineOffset);
 
       if (kind == InlineKind::LineBreak)
       {
-        // the HTML parser already put a '\n' into the parent's text; a XAML LineBreak has none
-        if (pChild->GetLocalTag() == "LineBreak")
-          AppendPiece("\n", ref_sOut, ref_bNeedsSpace);
+        ref_writer.LineBreak();
         continue;
       }
 
@@ -544,19 +576,12 @@ namespace
         sClose.Append("</color>");
       }
 
-      if (!sOpen.IsEmpty())
-      {
-        ref_bAnyTag = true;
-        if (ref_bNeedsSpace)
-          ref_sOut.Append(" ");
-        ref_sOut.Append(sOpen);
-        ref_bNeedsSpace = false;
-      }
+      ref_writer.Open(sOpen);
 
-      if (!BuildInline(*pChild, ref_sOut, ref_bNeedsSpace, ref_bAnyTag))
+      if (!BuildInline(*pChild, ref_writer))
         return false;
 
-      ref_sOut.Append(sClose);
+      ref_writer.Close(sClose);
     }
 
     appendOwn(sOwnText.GetElementCount());
@@ -564,19 +589,30 @@ namespace
   }
 } // namespace
 
-bool plUiBuildInlineMarkup(const plUiMarkupNode& node, plStringBuilder& out_sMarkup)
+bool plUiBuildInlineMarkup(const plUiMarkupNode& node, plStringBuilder& out_sText, bool& out_bRich)
 {
-  out_sMarkup.Clear();
+  out_sText.Clear();
+  out_bRich = false;
   if (node.m_Children.IsEmpty())
     return false;
 
-  bool bNeedsSpace = false;
-  bool bAnyTag = false;
-  if (!BuildInline(node, out_sMarkup, bNeedsSpace, bAnyTag) || !bAnyTag)
+  InlineWriter markup{out_sText};
+  if (!BuildInline(node, markup))
   {
-    out_sMarkup.Clear();
+    out_sText.Clear();
     return false;
   }
 
+  if (markup.m_bAnyTag)
+  {
+    out_bRich = true;
+    return true;
+  }
+
+  // nothing needs markup: the same text without escaping
+  out_sText.Clear();
+  InlineWriter plain{out_sText};
+  plain.m_bMarkup = false;
+  BuildInline(node, plain);
   return true;
 }

@@ -164,6 +164,14 @@ PL_CREATE_SIMPLE_TEST(GameUiWorldSpace, PanelAndRay)
     ortho.LookAt(plVec3(5.0f, 0.0f, 1.5f), plVec3(0.0f, 0.0f, 1.5f), plVec3(0, 0, 1));
     PL_TEST_FLOAT(panelWidth(ortho), 280.0f * 2.0f / 1080.0f, 0.0001f);
 
+    // fixed width: the view height comes from the width and the view's aspect
+    plCamera orthoWide;
+    orthoWide.SetCameraMode(plCameraMode::OrthoFixedWidth, 4.0f, 0.1f, 100.0f);
+    orthoWide.LookAt(plVec3(5.0f, 0.0f, 1.5f), plVec3(0.0f, 0.0f, 1.5f), plVec3(0, 0, 1));
+    const plMat4 wideToWorld = pCanvas->ComputeCanvasToWorld(&orthoWide, 2.0f);
+    const float fWideWidth = (wideToWorld.TransformPosition(plVec3(280.0f, 0.0f, 0.0f)) - wideToWorld.TransformPosition(plVec3::MakeZero())).GetLength();
+    PL_TEST_FLOAT(fWideWidth, 280.0f * 2.0f / 1080.0f, 0.0001f);
+
     // perspective: twice as far, twice as large in the world
     plCamera closeCamera;
     closeCamera.SetCameraMode(plCameraMode::PerspectiveFixedFovY, 60.0f, 0.1f, 100.0f);
