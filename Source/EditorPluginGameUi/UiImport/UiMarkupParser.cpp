@@ -444,11 +444,15 @@ namespace
     bool m_bAnyTag = false;
     bool m_bLineStart = true;
     bool m_bPendingSpace = false;
+    bool m_bSpaceWritten = false; ///< the last thing written is a space (tags aside): more whitespace adds none
 
     void FlushSpace()
     {
       if (m_bPendingSpace)
+      {
         m_sOut.Append(" ");
+        m_bSpaceWritten = true;
+      }
       m_bPendingSpace = false;
     }
 
@@ -459,12 +463,13 @@ namespace
         const plUInt32 c = it.GetCharacter();
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
         {
-          m_bPendingSpace = !m_bLineStart;
+          m_bPendingSpace = !m_bLineStart && !m_bSpaceWritten;
           continue;
         }
 
         FlushSpace();
         m_bLineStart = false;
+        m_bSpaceWritten = false;
 
         if (m_bMarkup && c == '<')
           m_sOut.Append("&lt;");
@@ -481,6 +486,7 @@ namespace
     {
       m_sOut.Append("\n");
       m_bPendingSpace = false;
+      m_bSpaceWritten = false;
       m_bLineStart = true;
     }
 

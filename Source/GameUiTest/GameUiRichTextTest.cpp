@@ -109,6 +109,14 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Parse)
     PL_TEST_INT(doc.m_Runs[3].m_Style.m_Color.g, 0);
   }
 
+  PL_TEST_BLOCK(plTestBlock::Enabled, "Entities in a link id")
+  {
+    plUiRichTextDocument doc;
+    plUiRichText::Parse("<link=\"a&amp;b&quot;c\">x</link>", doc);
+    PL_TEST_INT(doc.m_Runs.GetCount(), 1);
+    PL_TEST_STRING(doc.m_Runs[0].m_Style.m_sLink, "a&b\"c");
+  }
+
   PL_TEST_BLOCK(plTestBlock::Enabled, "Sizes, images and breaks")
   {
     plUiRichTextDocument doc;
@@ -491,15 +499,29 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Arguments)
     plUiText* pRich = AddText(other, "<b>{a}</b>", plUiFontResourceHandle(), true);
     pRich->m_Arguments.ExpandAndGetRef().m_sName = "a";
 
+    plUiText* pLink = AddText(other, "<link=\"{c}\">go</link>", plUiFontResourceHandle(), true);
+    pLink->m_Arguments.ExpandAndGetRef().m_sName = "c";
+
+    plUiText* pStray = AddText(other, "Use { then {b}", plUiFontResourceHandle(), false);
+    pStray->m_Arguments.ExpandAndGetRef().m_sName = "b";
+
     plUiBindingState state;
     state.SetBlackboards(boards);
     state.SetDocument(&other, clips, 1);
     pBoard->SetEntryValue("a", "{b}<i>");
     pBoard->SetEntryValue("b", "B");
+    pBoard->SetEntryValue("c", "x\" y");
     state.Update(plTime::MakeZero(), none, none);
 
     PL_TEST_STRING(state.GetResolved(pPlain)->m_sText, "{b}<i> and B");
     PL_TEST_STRING(state.GetResolved(pRich)->m_sText, "<b>{b}&lt;i&gt;</b>");
+    PL_TEST_STRING(state.GetResolved(pStray)->m_sText, "Use { then B");
+
+    // a quote in the value stays inside the link id
+    PL_TEST_STRING(state.GetResolved(pLink)->m_sText, "<link=\"x&quot; y\">go</link>");
+    plUiRichTextDocument doc;
+    plUiRichText::Parse(state.GetResolved(pLink)->m_sText, doc);
+    PL_TEST_STRING(doc.m_Runs[0].m_Style.m_sLink, "x\" y");
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "A missing value keeps its placeholder and is reported")
