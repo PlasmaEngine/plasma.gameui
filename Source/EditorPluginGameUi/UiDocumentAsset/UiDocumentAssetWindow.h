@@ -248,7 +248,6 @@ private:
 
   void CreateAnimationsPanel();
   void UpdateAnimationsList();
-  void OnClipRenamed(const plUuid& clipGuid, plStringView sName);
   void OnClipDurationChanged(const plUuid& clipGuid, float fDuration);
   void OnAnimationEditsBegin(plStringView sName);
   void OnAnimationEditsEnd(bool bCommit);
@@ -257,7 +256,7 @@ private:
   void OnClipActivated(const plUuid& clipGuid);
   void OnAddTrackRequested(const plUuid& clipGuid);
   void OnRemoveTrackRequested(const plUuid& trackGuid);
-  void OnAddKeyRequested(const plUuid& trackGuid, float fTime, bool bSelectKey = true);
+  plUuid OnAddKeyRequested(const plUuid& trackGuid, const plUiAnimationsPanel::KeyInfo& key);
   void OnRemoveKeyRequested(const plUuid& keyGuid);
   void OnKeyMoved(const plUuid& keyGuid, float fNewTime);
   void OnKeyEdited(const plUiAnimationsPanel::KeyInfo& key);
