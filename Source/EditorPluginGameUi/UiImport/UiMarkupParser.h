@@ -60,7 +60,13 @@ public:
   plStringBuilder m_sText;
   plUiMarkupNode* m_pParent = nullptr; ///< non-owning; used by CSS descendant selectors
   plDynamicArray<plUiMarkupNode*> m_Children;
+  plUInt32 m_uiParentTextOffset = 0; ///< bytes of the parent's m_sText before this element (inline text is rebuilt from it)
 };
+
+/// \brief Rich-text markup for an element whose content is text with inline elements: <b>/<strong>, <i>/<em>, <u>, <s>,
+/// <span style="color">, <a>, <br> (HTML) or Run, Bold, Italic, Underline, Hyperlink, LineBreak (XAML). False when a
+/// child is not inline (it stays a separate element) or nothing in it needs markup.
+bool plUiBuildInlineMarkup(const plUiMarkupNode& node, plStringBuilder& out_sMarkup);
 
 /// \brief Minimal pull parser shared by the HTML and XAML importers.
 ///

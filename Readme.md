@@ -13,8 +13,8 @@ it under `RuntimePlugins`, which is what loads it in an exported game.
 | --- | --- |
 | UI Document | Canvas editor: palette, hierarchy, rect transform, Size (fit to content), Text Fit, styles, bindings, states, animations; language strip with pseudo-localisation |
 | UI Style | Shared looks for elements (colours, brush, gradients, text) with a live preview |
-| UI Font | Bakes a font file (plus fallback fonts) into a distance-field atlas; can take every character the project's string tables use |
-| Importers | UI Documents from HTML, XAML and Figma JSON |
+| UI Font | Bakes a font file (plus fallback fonts) into a distance-field atlas; can take every character the project's string tables use; runtime fallbacks, bold/italic faces and per-language faces |
+| Importers | UI Documents from HTML, XAML and Figma JSON; inline formatting becomes rich text |
 | Transform checks | Text fit warnings per language when a UI Document is transformed |
 
 The manual is in `Docs/` (start at `Docs/index.html`).
@@ -61,5 +61,6 @@ pointer rays, and the UI flow.
 
 | Version | Engine | Notes |
 | --- | --- | --- |
+| 1.7.0 | 0.13.0 (with PLASM-127) | Rich text editing support: Text fit lists markup problems and argument placeholders without a value; UI Font runtime fallbacks, bold/italic faces and language faces; HTML and XAML imports keep inline formatting as rich text. Manual pages for rich text, localising UI text, text input and IME, and nameplate canvases. Needs an engine with the PLASM-127 runtime (rich text, IME, text arguments). |
 | 1.4.0 | 0.11.0 | Fit to content, Text Fit panel and transform warnings, language strip and pseudo-localisation, world-space and billboard canvases, fallback fonts and string-table characters, text outline and shadow, angled/radial gradients, backdrop blur, vector shape holes and strokes. The runtime moved to the engine; the test target is part of the package. |
 | 1.3.1 | 0.11.0 | Previous release. |

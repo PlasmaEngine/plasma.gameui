@@ -1,7 +1,9 @@
 #include <GameUiTest/GameUiTestPCH.h>
 
 #include <Core/World/World.h>
+#include <Core/Graphics/Camera.h>
 #include <GameUiPlugin/Components/UiCanvasComponent.h>
+#include <GameUiPlugin/Components/UiMessages.h>
 
 namespace
 {
@@ -112,5 +114,67 @@ PL_CREATE_SIMPLE_TEST(GameUiWorldSpace, PanelAndRay)
     // beside the panel, and pointing away from it
     PL_TEST_BOOL(!pCanvas->IntersectRay(nullptr, plVec3(2.0f, 1.0f, 1.5f), plVec3(-1.0f, 0.0f, 0.0f), vCanvasPos, fDistance));
     PL_TEST_BOOL(!pCanvas->IntersectRay(nullptr, plVec3(2.0f, 0.0f, 1.5f), plVec3(1.0f, 0.0f, 0.0f), vCanvasPos, fDistance));
+  }
+
+  PL_TEST_BLOCK(plTestBlock::Enabled, "Pointer ray message")
+  {
+    plMsgUiPointerRay msg;
+    msg.m_vStart = plVec3(2.0f, 0.0f, 1.5f);
+    msg.m_vDirection = plVec3(-1.0f, 0.0f, 0.0f);
+    pCanvas->OnMsgUiPointerRay(msg);
+    PL_TEST_BOOL(msg.m_bHit);
+    PL_TEST_VEC2(msg.m_vCanvasPos, plVec2(140.0f, 112.0f), 0.01f);
+
+    // past Reach (4 m by default) along the ray
+    msg.m_vStart = plVec3(6.0f, 0.0f, 1.5f);
+    pCanvas->OnMsgUiPointerRay(msg);
+    PL_TEST_BOOL(!msg.m_bHit);
+  }
+
+  PL_TEST_BLOCK(plTestBlock::Enabled, "Distance fade")
+  {
+    PL_TEST_FLOAT(pCanvas->ComputeDistanceFade(1000.0f), 1.0f, 0.0001f); // no Max Distance: always drawn
+
+    pCanvas->SetMaxDistance(40.0f);
+    PL_TEST_FLOAT(pCanvas->ComputeDistanceFade(39.0f), 1.0f, 0.0001f);
+    PL_TEST_FLOAT(pCanvas->ComputeDistanceFade(40.0f), 0.0f, 0.0001f);
+
+    pCanvas->SetFadeDistance(5.0f);
+    PL_TEST_FLOAT(pCanvas->ComputeDistanceFade(30.0f), 1.0f, 0.0001f);
+    PL_TEST_FLOAT(pCanvas->ComputeDistanceFade(37.5f), 0.5f, 0.0001f);
+    PL_TEST_FLOAT(pCanvas->ComputeDistanceFade(50.0f), 0.0f, 0.0001f);
+
+    pCanvas->SetMaxDistance(0.0f);
+    pCanvas->SetFadeDistance(0.0f);
+  }
+
+  PL_TEST_BLOCK(plTestBlock::Enabled, "Constant screen size")
+  {
+    pCanvas->SetConstantScreenSize(true);
+
+    auto panelWidth = [&](const plCamera& camera)
+    {
+      const plMat4 canvasToWorld = pCanvas->ComputeCanvasToWorld(&camera);
+      return (canvasToWorld.TransformPosition(plVec3(280.0f, 0.0f, 0.0f)) - canvasToWorld.TransformPosition(plVec3::MakeZero())).GetLength();
+    };
+
+    // orthographic: a canvas px is the view height over the reference height
+    plCamera ortho;
+    ortho.SetCameraMode(plCameraMode::OrthoFixedHeight, 2.0f, 0.1f, 100.0f);
+    ortho.LookAt(plVec3(5.0f, 0.0f, 1.5f), plVec3(0.0f, 0.0f, 1.5f), plVec3(0, 0, 1));
+    PL_TEST_FLOAT(panelWidth(ortho), 280.0f * 2.0f / 1080.0f, 0.0001f);
+
+    // perspective: twice as far, twice as large in the world
+    plCamera closeCamera;
+    closeCamera.SetCameraMode(plCameraMode::PerspectiveFixedFovY, 60.0f, 0.1f, 100.0f);
+    closeCamera.LookAt(plVec3(5.0f, 0.0f, 1.5f), plVec3(0.0f, 0.0f, 1.5f), plVec3(0, 0, 1));
+    plCamera farCamera;
+    farCamera.SetCameraMode(plCameraMode::PerspectiveFixedFovY, 60.0f, 0.1f, 100.0f);
+    farCamera.LookAt(plVec3(10.0f, 0.0f, 1.5f), plVec3(0.0f, 0.0f, 1.5f), plVec3(0, 0, 1));
+    PL_TEST_FLOAT(panelWidth(farCamera) / panelWidth(closeCamera), 2.0f, 0.001f);
+
+    // off again: the authored size and density
+    pCanvas->SetConstantScreenSize(false);
+    PL_TEST_FLOAT(panelWidth(farCamera), 0.5f, 0.0001f);
   }
 }

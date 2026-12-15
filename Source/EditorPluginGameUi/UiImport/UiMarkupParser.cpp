@@ -279,6 +279,7 @@ namespace
         plUiMarkupNode* pNode = PL_DEFAULT_NEW(plUiMarkupNode);
         pNode->m_sTag = sTag;
         pNode->m_pParent = stack.PeekBack();
+        pNode->m_uiParentTextOffset = stack.PeekBack()->m_sText.GetElementCount();
         stack.PeekBack()->m_Children.PushBack(pNode);
 
         ReadAttributes(*pNode);
@@ -367,4 +368,215 @@ plUniquePtr<plUiMarkupNode> plUiMarkupParser::Parse(plStringView sContent, bool 
   parser.Run(*pRoot);
 
   return pRoot;
+}
+
+namespace
+{
+  enum class InlineKind
+  {
+    NotInline,
+    Plain, ///< its text, no tag (span without colour, Run, small)
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Link,
+    LineBreak,
+  };
+
+  InlineKind GetInlineKind(const plUiMarkupNode& node)
+  {
+    const plStringView sTag = node.GetLocalTag();
+
+    if (sTag.IsEqual_NoCase("b") || sTag.IsEqual_NoCase("strong") || sTag == "Bold")
+      return InlineKind::Bold;
+    if (sTag.IsEqual_NoCase("i") || sTag.IsEqual_NoCase("em") || sTag == "Italic")
+      return InlineKind::Italic;
+    if (sTag.IsEqual_NoCase("u") || sTag == "Underline")
+      return InlineKind::Underline;
+    if (sTag.IsEqual_NoCase("s") || sTag.IsEqual_NoCase("del") || sTag.IsEqual_NoCase("strike"))
+      return InlineKind::Strike;
+    if (sTag.IsEqual_NoCase("a") || sTag == "Hyperlink")
+      return InlineKind::Link;
+    if (sTag.IsEqual_NoCase("br") || sTag == "LineBreak")
+      return InlineKind::LineBreak;
+    if (sTag.IsEqual_NoCase("span") || sTag.IsEqual_NoCase("small") || sTag == "Run" || sTag == "Span")
+      return InlineKind::Plain;
+    return InlineKind::NotInline;
+  }
+
+  /// "#rrggbb" from an inline CSS "color: ..." or a XAML Foreground="#..."; empty when there is none in hex.
+  plStringView FindInlineColor(const plUiMarkupNode& node)
+  {
+    plStringView sValue = node.GetAttribute("Foreground");
+    if (sValue.IsEmpty())
+    {
+      const plStringView sStyle = node.GetAttribute("style");
+      const char* szColor = sStyle.FindSubString_NoCase("color");
+      if (szColor == nullptr)
+        return {};
+      // not background-color
+      if (szColor > sStyle.GetStartPointer() && szColor[-1] == '-')
+        return {};
+
+      const char* szValue = plStringUtils::FindSubString(szColor, ":", sStyle.GetEndPointer());
+      if (szValue == nullptr)
+        return {};
+      ++szValue;
+      const char* szEnd = plStringUtils::FindSubString(szValue, ";", sStyle.GetEndPointer());
+      sValue = plStringView(szValue, szEnd != nullptr ? szEnd : sStyle.GetEndPointer());
+    }
+
+    sValue.Trim(" \t");
+    return sValue.StartsWith("#") ? sValue : plStringView();
+  }
+
+  void AppendEscaped(plStringView sText, plStringBuilder& ref_sOut)
+  {
+    for (auto it = sText.GetIteratorFront(); it.IsValid(); ++it)
+    {
+      const plUInt32 c = it.GetCharacter();
+      if (c == '<')
+        ref_sOut.Append("&lt;");
+      else if (c == '>')
+        ref_sOut.Append("&gt;");
+      else if (c == '&')
+        ref_sOut.Append("&amp;");
+      else
+        ref_sOut.Append(c);
+    }
+  }
+
+  /// Inline pieces lose the whitespace between them when the parser collapses each one: a space comes back between
+  /// two words, not before punctuation or after a line break.
+  void AppendPiece(plStringView sPiece, plStringBuilder& ref_sOut, bool& ref_bNeedsSpace)
+  {
+    if (sPiece.IsEmpty())
+      return;
+
+    const char cFirst = *sPiece.GetStartPointer();
+    const bool bPunctuation = cFirst == '.' || cFirst == ',' || cFirst == ';' || cFirst == ':' || cFirst == '!' || cFirst == '?' || cFirst == ')' || cFirst == '\n';
+    if (ref_bNeedsSpace && !bPunctuation)
+      ref_sOut.Append(" ");
+
+    ref_sOut.Append(sPiece);
+    ref_bNeedsSpace = !sPiece.EndsWith("\n") && !sPiece.EndsWith("(");
+  }
+
+  bool BuildInline(const plUiMarkupNode& node, plStringBuilder& ref_sOut, bool& ref_bNeedsSpace, bool& ref_bAnyTag)
+  {
+    // XAML Run and TextBlock keep their text in a Text attribute
+    plStringView sOwnText = node.m_sText.GetView();
+    if (sOwnText.IsEmpty())
+      sOwnText = node.GetAttribute("Text");
+
+    plUInt32 uiConsumed = 0;
+    plStringBuilder sEscaped;
+
+    auto appendOwn = [&](plUInt32 uiUntil)
+    {
+      uiUntil = plMath::Min(uiUntil, sOwnText.GetElementCount());
+      if (uiUntil <= uiConsumed)
+        return;
+      plStringView sPiece(sOwnText.GetStartPointer() + uiConsumed, sOwnText.GetStartPointer() + uiUntil);
+      sPiece.Trim(" ");
+      sEscaped.Clear();
+      AppendEscaped(sPiece, sEscaped);
+      AppendPiece(sEscaped, ref_sOut, ref_bNeedsSpace);
+      uiConsumed = uiUntil;
+    };
+
+    for (const plUiMarkupNode* pChild : node.m_Children)
+    {
+      const InlineKind kind = GetInlineKind(*pChild);
+      if (kind == InlineKind::NotInline)
+        return false;
+
+      appendOwn(pChild->m_uiParentTextOffset);
+
+      if (kind == InlineKind::LineBreak)
+      {
+        // the HTML parser already put a '\n' into the parent's text; a XAML LineBreak has none
+        if (pChild->GetLocalTag() == "LineBreak")
+          AppendPiece("\n", ref_sOut, ref_bNeedsSpace);
+        continue;
+      }
+
+      plStringBuilder sOpen;
+      plStringBuilder sClose;
+      switch (kind)
+      {
+        case InlineKind::Bold:
+          sOpen = "<b>";
+          sClose = "</b>";
+          break;
+        case InlineKind::Italic:
+          sOpen = "<i>";
+          sClose = "</i>";
+          break;
+        case InlineKind::Underline:
+          sOpen = "<u>";
+          sClose = "</u>";
+          break;
+        case InlineKind::Strike:
+          sOpen = "<s>";
+          sClose = "</s>";
+          break;
+        case InlineKind::Link:
+        {
+          plStringView sTarget = pChild->GetAttribute("href");
+          if (sTarget.IsEmpty())
+            sTarget = pChild->GetAttribute("NavigateUri");
+          if (sTarget.StartsWith("#"))
+            sTarget.Shrink(1, 0);
+          sOpen.Set("<link=\"", sTarget, "\"><u>");
+          sClose = "</u></link>";
+          break;
+        }
+        default:
+          break;
+      }
+
+      const plStringView sColor = FindInlineColor(*pChild);
+      if (!sColor.IsEmpty())
+      {
+        sOpen.Prepend("<color=", sColor, ">");
+        sClose.Append("</color>");
+      }
+
+      if (!sOpen.IsEmpty())
+      {
+        ref_bAnyTag = true;
+        if (ref_bNeedsSpace)
+          ref_sOut.Append(" ");
+        ref_sOut.Append(sOpen);
+        ref_bNeedsSpace = false;
+      }
+
+      if (!BuildInline(*pChild, ref_sOut, ref_bNeedsSpace, ref_bAnyTag))
+        return false;
+
+      ref_sOut.Append(sClose);
+    }
+
+    appendOwn(sOwnText.GetElementCount());
+    return true;
+  }
+} // namespace
+
+bool plUiBuildInlineMarkup(const plUiMarkupNode& node, plStringBuilder& out_sMarkup)
+{
+  out_sMarkup.Clear();
+  if (node.m_Children.IsEmpty())
+    return false;
+
+  bool bNeedsSpace = false;
+  bool bAnyTag = false;
+  if (!BuildInline(node, out_sMarkup, bNeedsSpace, bAnyTag) || !bAnyTag)
+  {
+    out_sMarkup.Clear();
+    return false;
+  }
+
+  return true;
 }

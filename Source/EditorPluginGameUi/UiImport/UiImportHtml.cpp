@@ -2293,7 +2293,18 @@ namespace
     // ————— per-type properties —————
     if (pType == plGetStaticRTTI<plUiText>())
     {
-      pIr->Set("Text", node.m_sText.GetView());
+      // text with inline <b>, <i>, <a>, coloured <span>s... becomes one rich text
+      plStringBuilder sMarkup;
+      if (plUiBuildInlineMarkup(node, sMarkup))
+      {
+        pIr->Set("Text", plString(sMarkup));
+        pIr->Set("RichText", true);
+      }
+      else
+      {
+        pIr->Set("Text", node.m_sText.GetView());
+      }
+
       ApplyTextProperties(*pIr, style, local);
       return;
     }

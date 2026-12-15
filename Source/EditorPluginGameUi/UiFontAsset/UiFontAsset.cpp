@@ -353,6 +353,34 @@ plTransformStatus plUiFontAssetDocument::InternalTransformAsset(plStreamWriter& 
   if (stream.WriteBytes(bytes.data(), bytes.size()).Failed())
     return plStatus("Failed to write UI font resource");
 
+  // runtime fallbacks, bold / italic faces and language faces follow the font data (plUiFontFaces)
+  plUiFontFaces faces;
+  auto fontHandle = [](const plString& sAsset)
+  { return sAsset.IsEmpty() ? plUiFontResourceHandle() : plResourceManager::LoadResource<plUiFontResource>(sAsset); };
+
+  for (const plString& sFallback : pProp->m_RuntimeFallbacks)
+  {
+    if (!sFallback.IsEmpty())
+      faces.m_RuntimeFallbacks.PushBack(fontHandle(sFallback));
+  }
+
+  faces.m_hBold = fontHandle(pProp->m_sBoldFace);
+  faces.m_hItalic = fontHandle(pProp->m_sItalicFace);
+  faces.m_hBoldItalic = fontHandle(pProp->m_sBoldItalicFace);
+
+  for (const plUiFontLanguageFace& face : pProp->m_LanguageFaces)
+  {
+    if (face.m_sLanguage.IsEmpty() || face.m_sFont.IsEmpty())
+      continue;
+
+    plUiFontFaces::LanguageFace& languageFace = faces.m_LanguageFaces.ExpandAndGetRef();
+    languageFace.m_sLanguage = face.m_sLanguage;
+    languageFace.m_hFont = fontHandle(face.m_sFont);
+  }
+
+  if (!faces.IsEmpty())
+    faces.Write(stream);
+
   return plStatus(PL_SUCCESS);
 }
 

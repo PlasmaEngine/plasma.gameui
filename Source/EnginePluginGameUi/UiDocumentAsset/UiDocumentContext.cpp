@@ -132,7 +132,7 @@ void plUiDocumentContext::UpdateTextFit(const plUiCanvasComponent& component)
 
   component.CollectTextFit(vViewport, m_TextFitIssues);
 
-  // one record per issue: kind, element path, needed, available, shrunk size, font, text, missing characters
+  // one record per issue: kind, element path, needed, available, shrunk size, font, text, missing characters, message
   constexpr char szField[] = "\x1F";
   constexpr char szRecord[] = "\x1E";
 
@@ -159,6 +159,10 @@ void plUiDocumentContext::UpdateTextFit(const plUiCanvasComponent& component)
 
     for (plUInt32 uiCp : issue.m_MissingGlyphs)
       sPayload.Append(uiCp);
+
+    plStringBuilder sMessage = issue.m_sMessage;
+    sMessage.ReplaceAll("\n", " ");
+    sPayload.Append(szField, sMessage);
   }
 
   if (sPayload == m_sLastSentTextFit)

@@ -198,6 +198,7 @@ private:
     plString m_sFont; ///< resource id (the font asset's guid)
     plString m_sText;
     plDynamicArray<plUInt32> m_MissingGlyphs;
+    plString m_sMessage; ///< Markup: what is wrong
   };
 
   void CreateTextFitPanels();

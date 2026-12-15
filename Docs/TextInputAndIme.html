@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Text Input and IME — PlasmaEngine2 Manual</title>
+<link rel="stylesheet" href="manual.css" />
+</head>
+<body>
+<div class="wrap">
+  <p class="crumbs"><a href="index.html">Manual</a> / <a href="index.html">Game UI</a> / Text Input and IME</p>
+  <h1>Text Input and IME</h1>
+
+  <p>
+    A Text Input element types what the operating system types: the player's keyboard layout, dead keys and
+    AltGr combinations, characters outside the Basic Multilingual Plane such as emoji, and text composed with an
+    input method editor (IME) for Japanese, Chinese or Hangul. There is nothing to set up.
+  </p>
+
+  <h2>Typing</h2>
+  <p>
+    Characters arrive in the order they were typed, even when several come in one frame. Control characters are
+    ignored; Backspace, Delete, the arrows, Home, End and the clipboard shortcuts edit the text as before.
+  </p>
+
+  <h2>Composing with an IME</h2>
+  <ol class="steps">
+    <li>While the player composes, the composition is drawn inside the text at the caret, underlined. The clause
+      being converted has a thicker underline.</li>
+    <li>The caret sits where the IME puts it inside the composition.</li>
+    <li>The IME's candidate list opens next to the caret and does not cover the line being typed, on screen and
+      world-space canvases.</li>
+    <li>Committing inserts the text like typing would, replacing the selection.</li>
+  </ol>
+  <p>
+    While a composition is open the edit keys belong to the IME: Backspace, the arrows and Enter change the
+    composition, not the text.
+  </p>
+
+  <h2>Platforms</h2>
+  <div class="tblwrap"><table>
+    <tr><th>Platform</th><th>Typed characters</th><th>Inline composition</th></tr>
+    <tr><td>Windows</td><td>yes</td><td>yes</td></tr>
+    <tr><td>Linux and macOS (GLFW)</td><td>yes</td><td>no: the system draws the composition in its own window</td></tr>
+    <tr><td>Android</td><td>yes</td><td>no</td></tr>
+    <tr><td>Web</td><td>yes</td><td>no</td></tr>
+  </table></div>
+
+  <h2>For programmers</h2>
+  <p>
+    <code>plInputManager::GetTextInput()</code> returns the UTF-8 text typed this frame and
+    <code>GetTextComposition()</code> the open composition (text, caret and converted clause as byte offsets).
+    <code>SetTextInputArea()</code> tells the IME where the caret is, in window pixels; the UI Canvas calls it for
+    the focused Text Input. Input devices add text with <code>AppendTextInput()</code>.
+  </p>
+
+  <div class="seealso">
+    See also: <a href="LocalisingText.html">Localising UI Text</a> &middot;
+    <a href="FontsAndCharacters.html">Fonts and Characters</a>
+  </div>
+</div>
+</body>
+</html>
