@@ -26,6 +26,7 @@ public:
 
   /// Re-reads the elements; keeps expansion and scroll, expands new elements.
   void Refresh();
+  void SetAllExpanded(bool expand);
 
   /// Shows the document selection.
   void SetSelection(plArrayPtr<const plUuid> selection);

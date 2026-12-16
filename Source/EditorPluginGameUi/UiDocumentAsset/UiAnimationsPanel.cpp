@@ -2,7 +2,6 @@
 
 #include <EditorPluginGameUi/UiDocumentAsset/UiAnimationsPanel.h>
 #include <EditorUi/Surface.h>
-#include <EditorUi/Tree.h>
 #include <EditorUi/Widgets.h>
 #include <Foundation/Algorithm/HashingUtils.h>
 #include <Foundation/Math/ColorScheme.h>
@@ -17,13 +16,7 @@
 
 namespace
 {
-  constexpr float s_fRowHeight = 26.0f;
-  constexpr float s_fHeadWidth = 180.0f;
-  constexpr double s_fTicksPerSecond = 4800.0; // plCurveControlPointData ticks
-
-  // the curve view is 150 to 220 high
-  constexpr float s_fCurvesMinHeight = 150.0f;
-  constexpr float s_fCurvesMaxHeight = 220.0f;
+  constexpr float s_fRowHeight = 30.0f;
 
   const float s_SnapSteps[] = {1.0f / 30.0f, 0.01f, 0.0f};
 
@@ -78,84 +71,74 @@ namespace
     }
   }
 
-  float ApplyEasingEditor(plInt32 iEasing, float fT)
+  // The same outgoing easing drives the track view, tint samples and new keys.
+  using Easing = double (*)(double);
+  Easing GetEasing(plInt32 iEasing)
   {
-    // mirrors the runtime plUiAnimEasing evaluation, for the lane curve preview
     switch (iEasing)
     {
       case plUiAnimEasing::EaseIn:
-        return fT * fT;
+        return [](double t)
+        { return t * t; };
       case plUiAnimEasing::EaseOut:
-        return 1.0f - (1.0f - fT) * (1.0f - fT);
+        return [](double t)
+        { return 1.0 - (1.0 - t) * (1.0 - t); };
       case plUiAnimEasing::EaseInOut:
-        return fT < 0.5f ? 2.0f * fT * fT : 1.0f - 2.0f * (1.0f - fT) * (1.0f - fT);
+        return [](double t)
+        { return t < 0.5 ? 2.0 * t * t : 1.0 - 2.0 * (1.0 - t) * (1.0 - t); };
       default:
-        return fT;
+        return [](double t)
+        { return t; };
     }
   }
 
-  // vector-pair rows: X/Y component tracks of one element share a single lane
-
-  plInt32 GetPairTarget(plInt32 iTarget)
+  plString TrackLabel(const plUiAnimationsPanel::TrackInfo& track)
   {
-    switch (iTarget)
+    plStringBuilder s;
+    s.SetFormat("{} . {}", track.m_sElement.IsEmpty() ? "?" : track.m_sElement.GetData(), GetTargetName(track.m_iTarget));
+    return s;
+  }
+
+  void AddTintRamp(const plUiAnimationsPanel::TrackInfo& track, plEngineTrackLane& lane, bool bExpanded, double fDuration)
+  {
+    if (bExpanded)
     {
-      case plUiAnimTarget::OffsetX:
-        return plUiAnimTarget::OffsetY;
-      case plUiAnimTarget::OffsetY:
-        return plUiAnimTarget::OffsetX;
-      case plUiAnimTarget::Width:
-        return plUiAnimTarget::Height;
-      case plUiAnimTarget::Height:
-        return plUiAnimTarget::Width;
-      default:
-        return -1;
+      lane.m_fGradientHeight = 24.0f;
+      for (plUInt32 c = 0; c < 3; ++c)
+        lane.m_Curves.ExpandAndGetRef().m_Color = plEditorUi::Axis(c);
     }
-  }
 
-  bool IsPairPrimary(plInt32 iTarget)
-  {
-    return iTarget == plUiAnimTarget::OffsetX || iTarget == plUiAnimTarget::Width;
-  }
+    auto addStop = [&](double time, const plColor& color)
+    {
+      lane.m_Gradient.PushBack({time, plColorGammaUB(color)});
+      if (bExpanded)
+      {
+        lane.m_Curves[0].m_Points.PushBack(plVec2d(time, plMath::Saturate(color.r)));
+        lane.m_Curves[1].m_Points.PushBack(plVec2d(time, plMath::Saturate(color.g)));
+        lane.m_Curves[2].m_Points.PushBack(plVec2d(time, plMath::Saturate(color.b)));
+      }
+    };
 
-  const char* GetPairName(plInt32 iTarget)
-  {
-    return (iTarget == plUiAnimTarget::OffsetX || iTarget == plUiAnimTarget::OffsetY) ? "Offset" : "Size";
-  }
-
-  /// One row per track, or one for an X/Y pair of an element; [0] is always the X/Width component.
-  void BuildTimelineRows(const plUiAnimationsPanel::ClipInfo* pClip, plDynamicArray<plHybridArray<plInt32, 2>>& out_rows)
-  {
-    out_rows.Clear();
-    if (pClip == nullptr)
+    if (track.m_Keys.IsEmpty())
       return;
 
-    plHybridArray<bool, 16> consumed;
-    consumed.SetCount(pClip->m_Tracks.GetCount(), false);
-
-    for (plUInt32 i = 0; i < pClip->m_Tracks.GetCount(); ++i)
+    const auto& first = track.m_Keys[0];
+    addStop(0.0, first.m_Color);
+    if (first.m_fTime > 0.0f)
+      addStop(first.m_fTime, first.m_Color);
+    for (plUInt32 i = 1; i < track.m_Keys.GetCount(); ++i)
     {
-      if (consumed[i])
-        continue;
-
-      consumed[i] = true;
-      plHybridArray<plInt32, 2>& row = out_rows.ExpandAndGetRef();
-      row.PushBack(static_cast<plInt32>(i));
-
-      const plInt32 iPairTarget = GetPairTarget(pClip->m_Tracks[i].m_iTarget);
-      for (plUInt32 j = 0; iPairTarget >= 0 && j < pClip->m_Tracks.GetCount(); ++j)
+      const auto& a = track.m_Keys[i - 1];
+      const auto& b = track.m_Keys[i];
+      const auto ease = GetEasing(a.m_iEasing);
+      for (plUInt32 s = 1; s <= 16; ++s)
       {
-        if (!consumed[j] && pClip->m_Tracks[j].m_iTarget == iPairTarget && pClip->m_Tracks[j].m_sElement == pClip->m_Tracks[i].m_sElement)
-        {
-          consumed[j] = true;
-          if (IsPairPrimary(pClip->m_Tracks[i].m_iTarget))
-            row.PushBack(static_cast<plInt32>(j));
-          else
-            row.InsertAt(0, static_cast<plInt32>(j));
-          break;
-        }
+        const float t = s / 16.0f;
+        addStop(plMath::Lerp(a.m_fTime, b.m_fTime, t), plMath::Lerp(a.m_Color, b.m_Color, static_cast<float>(ease(t))));
       }
     }
+    if (track.m_Keys.PeekBack().m_fTime < fDuration)
+      addStop(fDuration, track.m_Keys.PeekBack().m_Color);
   }
 
   plUInt64 IdOf(const plUuid& guid)
@@ -186,221 +169,22 @@ namespace
 } // namespace
 
 //////////////////////////////////////////////////////////////////////////
-// plUiClipList
-
-/// The clip list: a section header, the clips (name and length; double-click selects the clip in the property grid)
-/// and Add Clip... and Remove Clip under them.
-class plUiClipList : public plEditorUiContent
-{
-public:
-  explicit plUiClipList(plUiAnimationsPanel* pPanel)
-    : plEditorUiContent("GameUi.Clips")
-    , m_pPanel(pPanel)
-  {
-    m_pAdapter = PL_DEFAULT_NEW(Adapter, this);
-
-    if (!IsReady())
-      return;
-
-    m_pTree = PL_DEFAULT_NEW(plEditorUiTree, *GetSurface(), "GameUi.ClipTree", *m_pAdapter);
-    m_pTree->m_Events.AddEventHandler(plMakeDelegate(&plUiClipList::OnTreeEvent, this));
-  }
-
-  ~plUiClipList()
-  {
-    if (m_pTree)
-      m_pTree->m_Events.RemoveEventHandler(plMakeDelegate(&plUiClipList::OnTreeEvent, this));
-  }
-
-  void Refresh()
-  {
-    if (!m_pTree)
-      return;
-
-    m_pTree->Refresh();
-
-    // the selected clip stays selected
-    for (plUInt32 i = 0; i < GetClips().GetCount(); ++i)
-    {
-      if (GetClips()[i].m_Guid == m_pPanel->m_SelectedClip)
-      {
-        const plUInt64 uiItem = i + 1;
-        m_bSyncing = true;
-        m_pTree->SetSelection(plMakeArrayPtr(&uiItem, 1));
-        m_bSyncing = false;
-      }
-    }
-  }
-
-  plEditorUiTree* GetTree() const { return m_pTree.Borrow(); }
-
-protected:
-  void OnUiUpdate() override
-  {
-    if (!m_pTree || GetSurface()->GetLogicalSize() == m_vBuiltSize)
-      return;
-
-    using namespace plEditorUi;
-    m_vBuiltSize = GetSurface()->GetLogicalSize();
-
-    plUiPanel* pRoot = Panel();
-    pRoot->m_Color = Surface();
-
-    SectionHeader(pRoot, plTranslate("GameUi.Animations.Clips"), plColorScheme::GetCategoryColor("UI", plColorScheme::CategoryColorUsage::OverlayIcon));
-
-    plUiPanel* pList = Panel(pRoot);
-    Fill(pList, plVec4(0, SectionHeaderHeight, 0, ControlHeight + 13));
-    pList->m_Color = Surface();
-    m_pTree->Build(pList);
-
-    // Add Clip... and Remove Clip under the list
-    plUiPanel* pButtons = Panel(pRoot);
-    pButtons->m_vAnchorMin.y = 1;
-    pButtons->m_vOffsets = plVec4(0, -(ControlHeight + 12), 0, ControlHeight + 12);
-    pButtons->m_Color = Surface();
-
-    auto* pLine = Panel(pButtons);
-    pLine->m_vAnchorMax.y = 0;
-    pLine->m_vOffsets = plVec4(0, 0, 0, 1);
-    pLine->m_Color = Line();
-
-    // text buttons as wide as their text; Add Clip... leads with its plus
-    const plStringView sAdd = plTranslate("GameUi.Animations.AddClip");
-    const plStringView sRemove = plTranslate("GameUi.Animations.RemoveClip");
-    const float fAddWidth = plMath::Ceil(MeasureText(sAdd, FontSize - 1)) + 40.0f;
-    const float fRemoveWidth = plMath::Ceil(MeasureText(sRemove, FontSize - 1)) + 20.0f;
-
-    auto* pAdd = TextButton(pButtons, sAdd, "Clips.add");
-    pAdd->m_vAnchorMin = pAdd->m_vAnchorMax = plVec2::MakeZero();
-    pAdd->m_vOffsets = plVec4(8, 6, fAddWidth, ControlHeight);
-    static_cast<plUiText*>(pAdd->m_Children[0])->m_vOffsets.x = 26;
-
-    plUiImage* pPlus = ButtonIcon(pAdd, Icon::Add);
-    pPlus->m_vAnchorMin = pPlus->m_vAnchorMax = plVec2(0, 0.5f);
-    pPlus->m_vOffsets = plVec4(8, -7, 14, 14);
-    pPlus->m_Color = Muted();
-
-    auto* pRemove = TextButton(pButtons, sRemove, "Clips.remove");
-    pRemove->m_vAnchorMin = pRemove->m_vAnchorMax = plVec2::MakeZero();
-    pRemove->m_vOffsets = plVec4(16 + fAddWidth, 6, fRemoveWidth, ControlHeight);
-
-    SetDocument(Finish(pRoot));
-    Refresh();
-  }
-
-  void OnUiEvent(const plMsgUiEvent& event) override
-  {
-    if (event.m_sIdentifier.GetView() == "Clips.add")
-    {
-      m_pPanel->AddClipRequested();
-    }
-    else if (event.m_sIdentifier.GetView() == "Clips.remove")
-    {
-      if (const auto* pClip = m_pPanel->GetSelectedClip())
-        m_pPanel->RemoveClipRequested(pClip->m_Guid);
-    }
-  }
-
-private:
-  const plDynamicArray<plUiAnimationsPanel::ClipInfo>& GetClips() const { return m_pPanel->m_Clips; }
-
-  void ActivateClip(plUInt64 uiItem)
-  {
-    if (uiItem > 0 && uiItem <= GetClips().GetCount())
-      m_pPanel->ClipActivated(GetClips()[static_cast<plUInt32>(uiItem - 1)].m_Guid);
-  }
-
-  class Adapter : public plEditorUiTreeAdapter
-  {
-  public:
-    explicit Adapter(plUiClipList* pOwner)
-      : m_pOwner(pOwner)
-    {
-    }
-
-    void GetChildren(plUInt64 uiParent, plDynamicArray<plUInt64>& out_children) const override
-    {
-      out_children.Clear();
-      if (uiParent != 0)
-        return;
-
-      for (plUInt32 i = 0; i < m_pOwner->GetClips().GetCount(); ++i)
-        out_children.PushBack(i + 1);
-    }
-
-    void GetRow(plUInt64 uiItem, plEditorUiTreeRow& out_row) const override
-    {
-      const auto& clips = m_pOwner->GetClips();
-      if (uiItem == 0 || uiItem > clips.GetCount())
-        return;
-
-      // "Open - 0.80s", the event that plays it as a dim tag, every trigger in the tooltip
-      const plUiAnimationsPanel::ClipInfo& clip = clips[static_cast<plUInt32>(uiItem - 1)];
-      plStringBuilder s;
-      s.SetFormat("{} - {}s", clip.m_sName.IsEmpty() ? plStringView("<unnamed>") : clip.m_sName.GetView(), plArgF(clip.m_fDuration, 2));
-      out_row.m_sText = s;
-      out_row.m_sIcon = plEditorUi::IconPath(plEditorUi::Icon::AnimationClip);
-      out_row.m_IconColor = plColorScheme::GetCategoryColor("UI", plColorScheme::CategoryColorUsage::OverlayIcon);
-      out_row.m_sTag = clip.m_sPlayOnEvent;
-
-      s.Clear();
-      if (!clip.m_sPlayOnEvent.IsEmpty())
-        s.AppendFormat("{} {}", plTranslate("GameUi.Animations.PlaysOn"), clip.m_sPlayOnEvent);
-      if (!clip.m_sEntry.IsEmpty())
-        s.AppendWithSeparator("\n", clip.m_sEntry);
-      out_row.m_sTooltip = s;
-    }
-
-    bool HasDecorations() const override { return true; }
-
-    void Activate(plUInt64 uiItem) override { m_pOwner->ActivateClip(uiItem); }
-
-  private:
-    plUiClipList* m_pOwner = nullptr;
-  };
-
-  void OnTreeEvent(const plEditorUiTreeEvent& e)
-  {
-    if (e.m_Type != plEditorUiTreeEvent::Type::SelectionChanged || m_bSyncing)
-      return;
-
-    plDynamicArray<plUInt64> selection;
-    m_pTree->GetSelection(selection);
-    m_pPanel->OnClipSelected(selection.IsEmpty() ? -1 : static_cast<plInt32>(selection[0]) - 1);
-  }
-
-  plUiAnimationsPanel* m_pPanel = nullptr;
-  plUniquePtr<Adapter> m_pAdapter;
-  plUniquePtr<plEditorUiTree> m_pTree;
-  plVec2 m_vBuiltSize = plVec2::MakeZero();
-  bool m_bSyncing = false;
-};
-
-//////////////////////////////////////////////////////////////////////////
 // plUiAnimationsPanel
 
 plUiAnimationsPanel::plUiAnimationsPanel()
   : plEditorUiContent("GameUi.Animations")
 {
-  // left: the clips
-  m_pClipList = static_cast<plUiClipList*>(AddChild(plUniquePtr<plEditorUiContent>(PL_DEFAULT_NEW(plUiClipList, this))));
-
-  // right: header and transport, the track view, the curve view and the key editor
   CreateHeader();
 
   m_pTimeline = static_cast<plEditorUiTrackView*>(AddChild(plUniquePtr<plEditorUiContent>(PL_DEFAULT_NEW(plEditorUiTrackView, "GameUi.Timeline"))));
-  m_pTimeline->SetHeaderWidth(s_fHeadWidth);
+  m_pTimeline->SetHeaderWidth(180.0f);
   m_pTimeline->SetPersistKey("GameUi/Animations/TimeUnit");
   m_pTimeline->SetEmptyText(plTranslate("GameUi.Animations.NoClip"));
   m_pTimeline->SetSnapStep(s_SnapSteps[0]);
   m_pTimeline->m_Events.AddEventHandler(plMakeDelegate(&plUiAnimationsPanel::OnTimelineEvent, this));
 
-  // the shared curve view for the selected row: drag keys in time and value, add and remove them
-  m_pCurveView = static_cast<plEditorUiCurveView*>(AddChild(plUniquePtr<plEditorUiContent>(PL_DEFAULT_NEW(plEditorUiCurveView, *static_cast<plEditorUiCurveEdits*>(this)))));
-
   CreateKeyEditor();
-
-  m_Curves.m_uiFramesPerSecond = 30;
+  RefreshHeader();
   RefreshKeyEditor();
 }
 
@@ -409,17 +193,40 @@ plUiAnimationsPanel::~plUiAnimationsPanel()
   m_pTimeline->m_Events.RemoveEventHandler(plMakeDelegate(&plUiAnimationsPanel::OnTimelineEvent, this));
 }
 
-plEditorUiContent* plUiAnimationsPanel::GetClipList() const
-{
-  return m_pClipList;
-}
-
 void plUiAnimationsPanel::OnUiUpdate()
 {
-  if (!IsReady() || GetSurface()->GetLogicalSize() == m_vPlacedSize)
+  if (!IsReady())
     return;
 
-  m_vPlacedSize = GetSurface()->GetLogicalSize();
+  if (m_bPlaying)
+  {
+    const plTime now = plTime::Now();
+    const float fDelta = static_cast<float>((now - m_LastTick).GetSeconds());
+    m_LastTick = now;
+    if (const ClipInfo* pClip = GetSelectedClip())
+    {
+      float fNext = m_fPlayhead + fDelta;
+      if (fNext >= pClip->m_fDuration)
+      {
+        if (m_pHeader->IsChecked(m_uiLoop) && pClip->m_fDuration > 0.0f)
+          fNext = plMath::Mod(fNext, pClip->m_fDuration);
+        else
+          PausePlayback();
+      }
+      SetPlayhead(fNext);
+      Scrubbed(pClip->m_sName, m_fPlayhead);
+    }
+    else
+      PausePlayback();
+  }
+
+  const plVec2 vSize = GetSurface()->GetLogicalSize();
+  if (vSize == m_vPlacedSize)
+    return;
+
+  if (vSize.x != m_vPlacedSize.x)
+    m_pTimeline->RequestFrameAll();
+  m_vPlacedSize = vSize;
 
   plUiPanel* pRoot = plEditorUi::Panel();
   pRoot->m_Color = plEditorUi::Surface();
@@ -431,49 +238,77 @@ void plUiAnimationsPanel::OnUiUpdate()
 void plUiAnimationsPanel::PlaceParts()
 {
   const plVec2 vSize = m_vPlacedSize;
-  const float fClipsWidth = plMath::Clamp(vSize.x * 0.2f, static_cast<float>(ClipListMinWidth), static_cast<float>(ClipListMaxWidth));
-  const float fRightWidth = plMath::Max(vSize.x - fClipsWidth, 0.0f);
-
   const float fHeader = m_pHeader->GetHeight();
   const float fKeys = m_pBottom->GetHeight();
-  const float fCurves = plMath::Clamp(vSize.y * 0.3f, s_fCurvesMinHeight, s_fCurvesMaxHeight);
-  const float fTimeline = plMath::Max(vSize.y - fHeader - fCurves - fKeys, 0.0f);
+  const float fTimeline = plMath::Max(vSize.y - fHeader - fKeys, 0.0f);
+  m_fLanesHeight = plMath::Max(1.0f, fTimeline - plEditorUiTimeRuler::Height);
+  SetChildRect(m_pHeader, plRectFloat(0, 0, vSize.x, fHeader));
+  SetChildRect(m_pTimeline, plRectFloat(0, fHeader, vSize.x, fTimeline));
+  SetChildRect(m_pBottom, plRectFloat(0, fHeader + fTimeline, vSize.x, fKeys));
 
-  SetChildRect(m_pClipList, plRectFloat(0, 0, fClipsWidth, vSize.y));
-
-  float fTop = 0.0f;
-  SetChildRect(m_pHeader, plRectFloat(fClipsWidth, fTop, fRightWidth, fHeader));
-  fTop += fHeader;
-  SetChildRect(m_pTimeline, plRectFloat(fClipsWidth, fTop, fRightWidth, fTimeline));
-  fTop += fTimeline;
-  SetChildRect(m_pCurveView, plRectFloat(fClipsWidth, fTop, fRightWidth, fCurves));
-  fTop += fCurves;
-  SetChildRect(m_pBottom, plRectFloat(fClipsWidth, fTop, fRightWidth, fKeys));
+  m_pTimeline->SetHeaderWidth(plMath::Clamp(vSize.x * 0.26f, 112.0f, 240.0f));
+  // Keep the two view names in place. Collapse secondary actions first as the dock narrows.
+  const bool bLabels = vSize.x >= 560.0f;
+  const bool bWide = vSize.x >= 900.0f;
+  const bool bExtraSpace = vSize.x >= 1160.0f;
+  m_pHeader->SetVisible(m_uiDuration, bLabels);
+  m_pHeader->SetVisible(m_uiTrigger, bWide);
+  m_pHeader->SetVisible(m_uiTrackSpacer, bWide);
+  m_pHeader->SetVisible(m_uiClipGap, bExtraSpace);
+  m_pHeader->SetVisible(m_uiTrackGap, bExtraSpace);
+  m_pHeader->SetVisible(m_uiFrame, vSize.x >= 680.0f);
+  m_pHeader->SetVisible(m_uiToStart, bLabels);
+  m_pHeader->SetVisible(m_uiToEnd, bLabels);
+  m_pHeader->SetVisible(m_uiPrevKey, vSize.x >= 350.0f);
+  m_pHeader->SetVisible(m_uiNextKey, vSize.x >= 350.0f);
+  m_pHeader->SetVisible(m_uiLoop, vSize.x >= 400.0f);
+  m_pHeader->SetVisible(m_uiSnap, vSize.x >= 680.0f);
+  m_pHeader->SetVisible(m_uiAddTrack, vSize.x >= 350.0f);
+  m_pHeader->SetVisible(m_uiAddKey, vSize.x >= 350.0f);
+  m_pHeader->SetText(m_uiAddTrack, bLabels ? plTranslate("GameUi.Animations.AddTrack") : "");
+  m_pHeader->SetText(m_uiAddKey, bLabels ? plTranslate("GameUi.Animations.AddKeyLabel") : "");
+  m_pHeader->SetLead(m_uiClips, bLabels ? plTranslate("GameUi.Animations.ClipLabel") : "");
+  m_pHeader->SetLead(m_uiTrack, bLabels ? plTranslate("GameUi.Animations.TrackLabel") : "");
+  m_pBottom->SetVisible(m_uiHint, vSize.x >= 400.0f);
+  UpdateTimecode();
+  RefreshTimeline();
 }
 
 void plUiAnimationsPanel::CreateHeader()
 {
   using plEditorUi::Icon;
-
-  // the clip's name and length, its triggers, then the transport, the time, snapping and Stop
   m_pHeader = static_cast<plEditorUiControlStrip*>(AddChild(plUniquePtr<plEditorUiContent>(PL_DEFAULT_NEW(plEditorUiControlStrip))));
 
-  m_uiName = m_pHeader->AddTextField("", plTranslate("GameUi.Animations.DlgName"), {}, 140.0f);
-  m_uiDuration = m_pHeader->AddNumberField("", "s", "", {}, 86.0f);
-  m_uiTrigger = m_pHeader->AddLabel("", -1.0f);
+  // Clip and playback. Keep the clock a fixed width so the transport never shifts.
+  m_uiClips = m_pHeader->AddDropdown({}, -1, plTranslate("GameUi.Panel.Animations"));
+  m_uiAddClip = m_pHeader->AddIconButton(Icon::Add, plTranslate("GameUi.Animations.AddClip"));
+  m_uiActions = m_pHeader->AddIconButton(Icon::More, plTranslate("GameUi.Animations.Settings"));
+  m_uiDuration = m_pHeader->AddNumberField("", "s", "", plTranslate("GameUi.Animations.DlgDuration"), 74.0f);
+  m_uiTrigger = m_pHeader->AddLabel("");
+  m_uiClipGap = m_pHeader->AddSpacer();
   m_pHeader->AddSeparator();
-
-  // play is the trigger's preview, in the colour the mockup gives it
   m_uiToStart = m_pHeader->AddIconButton(Icon::ToStart, plTranslate("GameUi.Animations.JumpStartTooltip"));
   m_uiPrevKey = m_pHeader->AddIconButton(Icon::StepBack, plTranslate("GameUi.Animations.PrevKeyTooltip"));
-  m_uiPlay = m_pHeader->AddIconButton(Icon::Play, plTranslate("GameUi.Animations.PlayTooltip"));
+  m_uiPlay = m_pHeader->AddIconButton(Icon::Play, plTranslate("GameUi.Animations.PlayPause"));
   m_pHeader->SetColor(m_uiPlay, plEditorUi::Axis(1));
   m_uiNextKey = m_pHeader->AddIconButton(Icon::StepForward, plTranslate("GameUi.Animations.NextKeyTooltip"));
   m_uiToEnd = m_pHeader->AddIconButton(Icon::ToEnd, plTranslate("GameUi.Animations.JumpEndTooltip"));
 
-  // the time on a well in the accent, as wide as its longest text so it updates without a rebuild
-  const float fTimeWidth = plMath::Ceil(plEditorUi::MeasureCodeText("00:00.00 f 0000 / 00:00.00", plEditorUi::FontSize - 1)) + 16.0f;
-  m_uiTime = m_pHeader->AddCodeWell("00:00.00 f 0 / 00:00.00", plEditorUi::Accent(), fTimeWidth);
+  m_uiStop = m_pHeader->AddIconButton(Icon::Stop, plTranslate("GameUi.Animations.Stop"));
+  m_uiLoop = m_pHeader->AddIconButton(Icon::Repeat, plTranslate("GameUi.Animations.Loop"), true);
+  m_uiTime = m_pHeader->AddCodeWell("", plEditorUi::Accent(), 80.0f);
+  m_uiFrame = m_pHeader->AddCodeLabel("", 66.0f);
+
+  // View and track editing, immediately above the lanes.
+  m_pHeader->NextRow();
+  m_uiKeys = m_pHeader->AddIconTextButton(Icon::Sequence, plTranslate("GameUi.Animations.KeysLabel"), plTranslate("GameUi.Animations.Keys"), true);
+  m_uiCurves = m_pHeader->AddIconTextButton(Icon::Curve, plTranslate("GameUi.Animations.CurvesLabel"), plTranslate("GameUi.Animations.Curves"), true);
+  m_pHeader->AddSeparator();
+  m_uiTrack = m_pHeader->AddDropdown({}, -1, plTranslate("GameUi.Animations.CurveEditorHint"));
+  m_uiAddTrack = m_pHeader->AddIconTextButton(Icon::Add, "", plTranslate("GameUi.Animations.AddTrack"));
+  m_uiAddKey = m_pHeader->AddIconTextButton(Icon::Key, "", plTranslate("GameUi.Animations.AddKey"));
+  m_uiTrackSpacer = m_pHeader->AddSpacer();
+  m_uiTrackGap = m_pHeader->AddSpacer();
 
   plHybridArray<plString, 3> snaps;
   snaps.PushBack(plTranslate("GameUi.Animations.SnapFrame"));
@@ -481,8 +316,6 @@ void plUiAnimationsPanel::CreateHeader()
   snaps.PushBack(plTranslate("GameUi.Animations.SnapOff"));
   m_uiSnap = m_pHeader->AddDropdown(snaps, 0, plTranslate("GameUi.Animations.SnapTooltip"), 110.0f);
   m_pHeader->SetLead(m_uiSnap, plTranslate("GameUi.Animations.Snap"));
-  m_uiStop = m_pHeader->AddIconTextButton(Icon::Stop, plTranslate("GameUi.Animations.Stop"));
-  m_pHeader->AddSpacer();
 
   m_pHeader->m_OnChanged = [this](plUInt32 uiControl, plInt32 iValue)
   { OnHeader(uiControl, iValue); };
@@ -492,16 +325,10 @@ void plUiAnimationsPanel::CreateKeyEditor()
 {
   using plEditorUi::Icon;
 
-  // tracks, then the selected key: time, value, colour (Tint tracks), easing; the hint at the end
   m_pBottom = static_cast<plEditorUiControlStrip*>(AddChild(plUniquePtr<plEditorUiContent>(PL_DEFAULT_NEW(plEditorUiControlStrip))));
-
-  m_uiAddTrack = m_pBottom->AddIconTextButton(Icon::Add, plTranslate("GameUi.Animations.AddTrack"));
-  m_uiRemoveTrack = m_pBottom->AddButton(plTranslate("GameUi.Animations.RemoveTrack"), {}, -1.0f);
-  m_pBottom->AddSeparator();
-
-  m_uiKeyTime = m_pBottom->AddNumberField("T", "s", "", plTranslate("GameUi.Animations.KeyTime"), 86.0f);
-  m_uiKeyValue = m_pBottom->AddNumberField("V", "", "", plTranslate("GameUi.Animations.KeyValue"), 96.0f);
-  m_uiKeyColor = m_pBottom->AddSwatch(plColorGammaUB(255, 255, 255), plTranslate("GameUi.Animations.KeyColorTooltip"));
+  m_uiKeyTime = m_pBottom->AddNumberField("T", "s", "", plTranslate("GameUi.Animations.KeyTime"), 74.0f);
+  m_uiKeyValue = m_pBottom->AddNumberField("V", "", "", plTranslate("GameUi.Animations.KeyValue"), 76.0f);
+  m_uiKeyColor = m_pBottom->AddSwatch(plColorGammaUB(255, 255, 255), plTranslate("GameUi.Animations.KeyColorTooltip"), 76.0f);
 
   plHybridArray<plString, 4> easings;
   easings.PushBack(plTranslate("plUiAnimEasing::Linear"));
@@ -509,8 +336,8 @@ void plUiAnimationsPanel::CreateKeyEditor()
   easings.PushBack(plTranslate("plUiAnimEasing::EaseOut"));
   easings.PushBack(plTranslate("plUiAnimEasing::EaseInOut"));
   m_uiKeyEasing = m_pBottom->AddDropdown(easings, 0, {}, 110.0f);
-  m_uiRemoveKey = m_pBottom->AddButton(plTranslate("GameUi.Animations.RemoveKey"), {}, -1.0f);
-  m_pBottom->AddHint(plTranslate("GameUi.Animations.Hint"));
+  m_uiRemoveKey = m_pBottom->AddIconButton(Icon::Clear, plTranslate("GameUi.Animations.RemoveKey"));
+  m_uiHint = m_pBottom->AddHint(plTranslate("GameUi.Animations.Hint"));
 
   m_pBottom->m_OnChanged = [this](plUInt32 uiControl, plInt32 iValue)
   { OnKeyEditor(uiControl, iValue); };
@@ -521,33 +348,43 @@ void plUiAnimationsPanel::CreateKeyEditor()
 
 void plUiAnimationsPanel::SetClips(plArrayPtr<const ClipInfo> clips)
 {
+  const ClipInfo* pPrevious = GetSelectedClip();
+  const float fPreviousDuration = pPrevious ? pPrevious->m_fDuration : 0.0f;
   m_Clips.Clear();
   m_Clips.PushBackRange(clips);
 
-  // drop stale selection
-  bool bClipFound = false, bTrackFound = false, bKeyFound = false;
-  for (const ClipInfo& clip : m_Clips)
+  if (!GetSelectedClip())
   {
-    bClipFound |= clip.m_Guid == m_SelectedClip;
-    for (const TrackInfo& track : clip.m_Tracks)
+    if (m_SelectedClip.IsValid())
+      StopRequested();
+    PausePlayback();
+    m_SelectedClip = m_Clips.IsEmpty() ? plUuid() : m_Clips[0].m_Guid;
+    m_SelectedTrack = plUuid();
+    m_SelectedKey = plUuid();
+    m_bCurveMode = false;
+    m_fPlayhead = 0.0f;
+    m_pTimeline->ClearSelection();
+    m_pTimeline->RequestFrameAll();
+  }
+  if (const ClipInfo* pClip = GetSelectedClip())
+  {
+    if (fPreviousDuration != pClip->m_fDuration)
+      m_pTimeline->RequestFrameAll();
+    bool bFound = false;
+    for (const auto& track : pClip->m_Tracks)
+      bFound |= track.m_Guid == m_SelectedTrack;
+    if (!bFound)
     {
-      bTrackFound |= track.m_Guid == m_SelectedTrack;
-      for (const KeyInfo& key : track.m_Keys)
-        bKeyFound |= key.m_Guid == m_SelectedKey;
+      m_SelectedTrack = pClip->m_Tracks.IsEmpty() ? plUuid() : pClip->m_Tracks[0].m_Guid;
+      m_bCurveMode = false;
     }
+    if (FindKey(m_SelectedKey) == nullptr)
+      m_SelectedKey = plUuid();
   }
 
-  if (!bClipFound)
-    m_SelectedClip = m_Clips.IsEmpty() ? plUuid() : m_Clips[0].m_Guid;
-  if (!bTrackFound)
-    m_SelectedTrack = plUuid();
-  if (!bKeyFound)
-    m_SelectedKey = plUuid();
-
-  m_pClipList->Refresh();
+  SetPlayhead(m_fPlayhead);
   RefreshHeader();
   RefreshTimeline();
-  RefreshCurves();
   RefreshKeyEditor();
 }
 
@@ -573,45 +410,92 @@ const plUiAnimationsPanel::ClipInfo* plUiAnimationsPanel::GetSelectedClip() cons
   return nullptr;
 }
 
+void plUiAnimationsPanel::SelectClip(const plUuid& clipGuid)
+{
+  for (plUInt32 i = 0; i < m_Clips.GetCount(); ++i)
+  {
+    if (m_Clips[i].m_Guid == clipGuid)
+    {
+      OnClipSelected(i);
+      return;
+    }
+  }
+}
+
+void plUiAnimationsPanel::SelectTrack(const plUuid& trackGuid)
+{
+  if (const ClipInfo* pClip = GetSelectedClip())
+  {
+    for (plUInt32 i = 0; i < pClip->m_Tracks.GetCount(); ++i)
+    {
+      if (pClip->m_Tracks[i].m_Guid == trackGuid)
+      {
+        SelectRow(i);
+        return;
+      }
+    }
+  }
+}
+
 void plUiAnimationsPanel::OnClipSelected(plInt32 iClip)
 {
   const plUuid clip = iClip >= 0 && iClip < static_cast<plInt32>(m_Clips.GetCount()) ? m_Clips[iClip].m_Guid : plUuid();
   if (clip == m_SelectedClip)
     return;
 
+  PausePlayback();
   m_SelectedClip = clip;
-  m_SelectedTrack = plUuid();
+  const ClipInfo* pClip = GetSelectedClip();
+  m_SelectedTrack = pClip && !pClip->m_Tracks.IsEmpty() ? pClip->m_Tracks[0].m_Guid : plUuid();
   m_SelectedKey = plUuid();
+  m_bCurveMode = false;
   m_fPlayhead = 0.0f;
   m_pTimeline->ClearSelection();
-
+  m_pTimeline->SetVerticalOffset(0.0f);
+  m_pTimeline->RequestFrameAll();
   RefreshHeader();
   RefreshTimeline();
-  m_pTimeline->FrameAll();
-  RefreshCurves();
   RefreshKeyEditor();
-
-  // clear any scrub preview from the previously selected clip
   StopRequested();
 }
 
 void plUiAnimationsPanel::RefreshHeader()
 {
   const ClipInfo* pClip = GetSelectedClip();
-
-  for (plUInt32 uiControl : {m_uiName, m_uiDuration, m_uiToStart, m_uiPrevKey, m_uiPlay, m_uiNextKey, m_uiToEnd})
-    m_pHeader->SetEnabled(uiControl, pClip != nullptr);
-
-  if (pClip == nullptr)
+  plDynamicArray<plString> clips, tracks;
+  plInt32 iClip = -1, iTrack = -1;
+  for (const auto& clip : m_Clips)
   {
-    m_pHeader->SetText(m_uiName, "");
+    if (clip.m_Guid == m_SelectedClip)
+      iClip = static_cast<plInt32>(clips.GetCount());
+    clips.PushBack(clip.m_sName.IsEmpty() ? "?" : clip.m_sName.GetData());
+  }
+  if (pClip)
+  {
+    for (const auto& track : pClip->m_Tracks)
+    {
+      if (track.m_Guid == m_SelectedTrack)
+        iTrack = static_cast<plInt32>(tracks.GetCount());
+      tracks.PushBack(TrackLabel(track));
+    }
+  }
+  m_pHeader->SetChoices(m_uiClips, clips, iClip);
+  m_pHeader->SetChoices(m_uiTrack, tracks, iTrack);
+  for (plUInt32 id : {m_uiClips, m_uiDuration, m_uiAddTrack, m_uiToStart, m_uiPrevKey, m_uiPlay, m_uiNextKey, m_uiToEnd})
+    m_pHeader->SetEnabled(id, pClip != nullptr);
+  for (plUInt32 id : {m_uiTrack, m_uiAddKey, m_uiCurves})
+    m_pHeader->SetEnabled(id, iTrack >= 0);
+  m_pHeader->SetChecked(m_uiKeys, !m_bCurveMode);
+  m_pHeader->SetChecked(m_uiCurves, m_bCurveMode);
+  m_pBottom->SetText(m_uiHint, plTranslate(m_bCurveMode ? "GameUi.Animations.CurveHint" : "GameUi.Animations.Hint"));
+
+  if (!pClip)
+  {
     m_pHeader->SetText(m_uiDuration, "");
     m_pHeader->SetText(m_uiTrigger, plTranslate("GameUi.Animations.NoClip"));
     UpdateTimecode();
     return;
   }
-
-  m_pHeader->SetText(m_uiName, pClip->m_sName);
 
   plStringBuilder s;
   s.SetFormat("{}", plArgF(pClip->m_fDuration, 2));
@@ -635,26 +519,38 @@ void plUiAnimationsPanel::OnHeader(plUInt32 uiControl, plInt32 iValue)
 {
   const ClipInfo* pClip = GetSelectedClip();
 
-  if (uiControl == m_uiSnap)
-  {
+  if (uiControl == m_uiAddClip)
+    AddClipRequested();
+  else if (uiControl == m_uiClips)
+    OnClipSelected(iValue);
+  else if (uiControl == m_uiActions)
+    ShowActions();
+  else if (uiControl == m_uiSnap)
     m_pTimeline->SetSnapStep(s_SnapSteps[plMath::Clamp(iValue, 0, 2)]);
-    return;
-  }
-
-  if (uiControl == m_uiStop)
+  else if (uiControl == m_uiStop)
   {
+    PausePlayback();
+    SetPlayhead(0.0f);
     StopRequested();
-    return;
   }
-
-  if (pClip == nullptr)
+  else if (uiControl == m_uiKeys || uiControl == m_uiCurves)
+    SetCurveMode(uiControl == m_uiCurves);
+  else if (!pClip)
     return;
-
-  if (uiControl == m_uiName)
+  else if (uiControl == m_uiAddTrack)
+    AddTrackRequested(pClip->m_Guid);
+  else if (uiControl == m_uiTrack)
+    SelectRow(iValue);
+  else if (uiControl == m_uiAddKey)
   {
-    const plString sName = m_pHeader->GetText(m_uiName);
-    if (sName != pClip->m_sName)
-      ClipRenamed(pClip->m_Guid, sName);
+    for (plUInt32 i = 0; i < m_Rows.GetCount(); ++i)
+    {
+      if (pClip->m_Tracks[m_Rows[i]].m_Guid == m_SelectedTrack)
+      {
+        InsertKey(i, SnapTime(m_fPlayhead));
+        break;
+      }
+    }
   }
   else if (uiControl == m_uiDuration)
   {
@@ -669,7 +565,7 @@ void plUiAnimationsPanel::OnHeader(plUInt32 uiControl, plInt32 iValue)
   else if (uiControl == m_uiPrevKey)
     StepToNeighborKey(false);
   else if (uiControl == m_uiPlay)
-    PlayRequested(pClip->m_sName);
+    TogglePlayback();
   else if (uiControl == m_uiNextKey)
     StepToNeighborKey(true);
   else if (uiControl == m_uiToEnd)
@@ -686,7 +582,6 @@ void plUiAnimationsPanel::SetPlayhead(float fTime)
   m_fPlayhead = plMath::Clamp(fTime, 0.0f, fDuration);
 
   m_pTimeline->SetPlayhead(m_fPlayhead);
-  m_pCurveView->SetScrubberPosition(m_fPlayhead);
   UpdateTimecode();
 }
 
@@ -697,16 +592,34 @@ float plUiAnimationsPanel::SnapTime(float fTime) const
 
 void plUiAnimationsPanel::UpdateTimecode()
 {
-  const ClipInfo* pClip = GetSelectedClip();
-  if (pClip == nullptr)
+  m_pHeader->SetText(m_uiTime, FormatTime(m_fPlayhead));
+  if (m_pHeader->IsVisible(m_uiFrame))
   {
-    m_pHeader->SetText(m_uiTime, "00:00.00 f 0 / 00:00.00");
+    plStringBuilder frame;
+    frame.SetFormat("f {}", static_cast<int>(plMath::Round(m_fPlayhead * 30.0f)));
+    m_pHeader->SetText(m_uiFrame, frame);
+  }
+}
+
+void plUiAnimationsPanel::TogglePlayback()
+{
+  const ClipInfo* pClip = GetSelectedClip();
+  if (!pClip || m_bPlaying)
+  {
+    PausePlayback();
     return;
   }
+  if (m_fPlayhead >= pClip->m_fDuration)
+    SetPlayhead(0.0f);
+  m_bPlaying = true;
+  m_LastTick = plTime::Now();
+  m_pHeader->SetIcon(m_uiPlay, plEditorUi::Icon::Pause);
+}
 
-  plStringBuilder s;
-  s.SetFormat("{} f {} / {}", FormatTime(m_fPlayhead), static_cast<int>(plMath::Round(m_fPlayhead * 30.0f)), FormatTime(pClip->m_fDuration));
-  m_pHeader->SetText(m_uiTime, s);
+void plUiAnimationsPanel::PausePlayback()
+{
+  m_bPlaying = false;
+  m_pHeader->SetIcon(m_uiPlay, plEditorUi::Icon::Play);
 }
 
 void plUiAnimationsPanel::JumpToTime(float fTime)
@@ -715,6 +628,7 @@ void plUiAnimationsPanel::JumpToTime(float fTime)
   if (pClip == nullptr)
     return;
 
+  PausePlayback();
   SetPlayhead(fTime);
   Scrubbed(pClip->m_sName, m_fPlayhead);
 }
@@ -756,103 +670,64 @@ void plUiAnimationsPanel::StepToNeighborKey(bool bNext)
 void plUiAnimationsPanel::RefreshTimeline()
 {
   const ClipInfo* pClip = GetSelectedClip();
-  BuildTimelineRows(pClip, m_Rows);
+  m_Rows.Clear();
   m_Keys.Clear();
-
   plEngineTrackContent content;
   content.m_uiFramesPerSecond = 30;
-  content.m_fDuration = pClip != nullptr ? plMath::Max(pClip->m_fDuration, 0.0001f) : 1.0;
+  content.m_fDuration = pClip ? plMath::Max(pClip->m_fDuration, 0.0001f) : 1.0;
+  m_pTimeline->SetEmptyText(plTranslate(pClip ? "GameUi.Animations.NoTracks" : "GameUi.Animations.NoClip"));
 
-  for (plUInt32 r = 0; pClip != nullptr && r < m_Rows.GetCount(); ++r)
+  for (plUInt32 i = 0; pClip && i < pClip->m_Tracks.GetCount(); ++i)
   {
-    const plHybridArray<plInt32, 2>& row = m_Rows[r];
-    const TrackInfo& primary = pClip->m_Tracks[row[0]];
-    const bool bPair = row.GetCount() > 1;
+    const auto& track = pClip->m_Tracks[i];
+    const bool bSelected = track.m_Guid == m_SelectedTrack;
+    if (m_bCurveMode && !bSelected)
+      continue;
 
-    // the head: the kind square (or the pair's axis colours) and "element . Target", in warning when the element is gone
-    plEngineTrackLane& lane = content.m_Lanes.ExpandAndGetRef();
-    lane.m_fHeight = s_fRowHeight;
-
-    plStringBuilder sLabel;
-    sLabel.SetFormat("{} . {}", primary.m_sElement.IsEmpty() ? "?" : primary.m_sElement.GetData(), bPair ? GetPairName(primary.m_iTarget) : GetTargetName(primary.m_iTarget));
-    lane.m_sLabel = sLabel;
-    if (bPair)
-    {
-      lane.m_Swatches.PushBack(plEditorUi::Axis(0));
-      lane.m_Swatches.PushBack(plEditorUi::Axis(1));
-    }
-    else
-    {
-      lane.m_Swatches.PushBack(GetTargetColor(primary.m_iTarget));
-    }
-
-    if (!primary.m_bElementFound)
+    const plUInt32 uiLane = m_Rows.GetCount();
+    m_Rows.PushBack(i);
+    auto& lane = content.m_Lanes.ExpandAndGetRef();
+    lane.m_sLabel = GetTargetName(track.m_iTarget);
+    lane.m_sSubLabel = track.m_sElement;
+    lane.m_bHighlighted = bSelected;
+    lane.m_bAddButton = m_vPlacedSize.x >= 540.0f;
+    lane.m_fHeight = m_bCurveMode ? m_fLanesHeight : s_fRowHeight;
+    const auto color = GetTargetColor(track.m_iTarget);
+    lane.m_Swatches.PushBack(color);
+    if (!track.m_bElementFound)
       lane.m_LabelColor = plEditorUi::Warning();
 
-    for (plInt32 iTrack : row)
-      lane.m_bHighlighted |= pClip->m_Tracks[iTrack].m_Guid == m_SelectedTrack;
-
-    // the row's tracks share one value scale, so a pair's curves read against each other
-    float fMin = 0.0f, fMax = 0.0f;
-    bool bAny = false;
-    for (plInt32 iTrack : row)
+    const bool bTint = track.m_iTarget == plUiAnimTarget::Tint;
+    if (bTint)
+      AddTintRamp(track, lane, m_bCurveMode, content.m_fDuration);
+    else
     {
-      for (const KeyInfo& key : pClip->m_Tracks[iTrack].m_Keys)
-      {
-        fMin = bAny ? plMath::Min(fMin, key.m_fValue) : key.m_fValue;
-        fMax = bAny ? plMath::Max(fMax, key.m_fValue) : key.m_fValue;
-        bAny = true;
-      }
-    }
-
-    const float fRange = fMax - fMin;
-    auto normalize = [&](float fValue)
-    { return fRange <= 0.0001f ? 0.5 : static_cast<double>((fValue - fMin) / fRange); };
-
-    for (plUInt32 t = 0; t < row.GetCount(); ++t)
-    {
-      const TrackInfo& track = pClip->m_Tracks[row[t]];
-      const plColorGammaUB color = bPair ? plEditorUi::Axis(t) : GetTargetColor(track.m_iTarget);
-      const bool bTint = track.m_iTarget == plUiAnimTarget::Tint;
-
-      if (bTint)
-      {
-        // a colour track: the gradient between its keys
-        for (const KeyInfo& key : track.m_Keys)
-          lane.m_Gradient.PushBack({key.m_fTime, plColorGammaUB(key.m_Color)});
-      }
-      else if (track.m_Keys.GetCount() > 1)
-      {
-        // a number track: its eased value curve, sampled so the easing shape shows
-        plEngineTrackCurve& curve = lane.m_Curves.ExpandAndGetRef();
-        curve.m_Color = color;
-        curve.m_Points.PushBack(plVec2d(track.m_Keys[0].m_fTime, normalize(track.m_Keys[0].m_fValue)));
-        for (plUInt32 k = 1; k < track.m_Keys.GetCount(); ++k)
-        {
-          const KeyInfo& prev = track.m_Keys[k - 1];
-          const KeyInfo& next = track.m_Keys[k];
-          for (int iSample = 1; iSample <= 8; ++iSample)
-          {
-            const float fT = iSample / 8.0f;
-            curve.m_Points.PushBack(plVec2d(plMath::Lerp(prev.m_fTime, next.m_fTime, fT), normalize(plMath::Lerp(prev.m_fValue, next.m_fValue, ApplyEasingEditor(prev.m_iEasing, fT)))));
-          }
-        }
-      }
-
+      lane.m_bCurve = true;
+      lane.m_bCompactCurve = !m_bCurveMode;
+      lane.m_CurveColors.PushBack(color);
+      double fMin = track.m_Keys.IsEmpty() ? 0.0 : track.m_Keys[0].m_fValue;
+      double fMax = fMin;
       for (const KeyInfo& key : track.m_Keys)
       {
-        plEngineTrackKey& item = content.m_Keys.ExpandAndGetRef();
-        item.m_uiId = IdOf(key.m_Guid);
-        item.m_uiLane = r;
-        item.m_fTime = key.m_fTime;
-        item.m_bSwatch = bTint;
-        item.m_Color = bTint ? plColorGammaUB(key.m_Color) : color;
-
-        KeyRef ref;
-        ref.m_KeyGuid = key.m_Guid;
-        ref.m_TrackGuid = track.m_Guid;
-        m_Keys.Insert(item.m_uiId, ref);
+        fMin = plMath::Min(fMin, static_cast<double>(key.m_fValue));
+        fMax = plMath::Max(fMax, static_cast<double>(key.m_fValue));
       }
+      const double fMargin = fMin == fMax ? plMath::Max(1.0, plMath::Abs(fMin) * 0.12) : (fMax - fMin) * (m_bCurveMode ? 0.15 : 0.02);
+      lane.m_fValueMin = fMin - fMargin;
+      lane.m_fValueMax = fMax + fMargin;
+    }
+
+    for (const KeyInfo& key : track.m_Keys)
+    {
+      auto& item = content.m_Keys.ExpandAndGetRef();
+      item.m_uiId = IdOf(key.m_Guid);
+      item.m_uiLane = uiLane;
+      item.m_fTime = key.m_fTime;
+      item.m_fValue = key.m_fValue;
+      item.m_Easing = GetEasing(key.m_iEasing);
+      item.m_bSwatch = bTint;
+      item.m_Color = bTint ? plColorGammaUB(key.m_Color) : color;
+      m_Keys.Insert(item.m_uiId, KeyRef{key.m_Guid, track.m_Guid});
     }
   }
 
@@ -880,8 +755,7 @@ void plUiAnimationsPanel::OnTimelineEvent(const plEngineTrackViewEvent& e)
   switch (e.m_Type)
   {
     case Type::Scrub:
-      SetPlayhead(static_cast<float>(e.m_fTime));
-      Scrubbed(pClip->m_sName, m_fPlayhead);
+      JumpToTime(static_cast<float>(e.m_fTime));
       break;
 
     case Type::SelectionChanged:
@@ -889,50 +763,51 @@ void plUiAnimationsPanel::OnTimelineEvent(const plEngineTrackViewEvent& e)
       break;
 
     case Type::MoveKeys:
+    case Type::MoveCurveKeys:
     case Type::ScaleKeys:
     {
-      // every selected key in one undo step; the view drew where they land
+      // Snapshot before the accessor transaction can rebuild the tracks.
       plDynamicArray<KeyRef> keys;
       GetSelectedKeys(keys);
-      if (keys.IsEmpty())
-        break;
-
-      plHybridArray<plUuid, 16> guids;
-      plHybridArray<float, 16> times;
+      plDynamicArray<KeyInfo> edits;
       for (const KeyRef& ref : keys)
       {
         const KeyInfo* pKey = FindKey(ref.m_KeyGuid);
-        if (pKey == nullptr)
+        if (!pKey)
           continue;
-
-        const double fTime = e.m_Type == Type::MoveKeys ? pKey->m_fTime + e.m_fDelta : e.m_fPivot + (pKey->m_fTime - e.m_fPivot) * e.m_fFactor;
-        guids.PushBack(ref.m_KeyGuid);
-        times.PushBack(plMath::Clamp(SnapTime(static_cast<float>(fTime)), 0.0f, fDuration));
+        KeyInfo& edit = edits.ExpandAndGetRef();
+        edit = *pKey;
+        if (e.m_Type == Type::ScaleKeys)
+          edit.m_fTime = SnapTime(static_cast<float>(e.m_fPivot + (pKey->m_fTime - e.m_fPivot) * e.m_fFactor));
+        else
+          edit.m_fTime += static_cast<float>(e.m_fDelta);
+        edit.m_fTime = plMath::Clamp(edit.m_fTime, 0.0f, fDuration);
+        if (e.m_Type == Type::MoveCurveKeys)
+          edit.m_fValue += static_cast<float>(e.m_fValue);
       }
-
-      EditsBegin(e.m_Type == Type::MoveKeys ? "Move UI Animation Keys" : "Retime UI Animation Keys");
-      for (plUInt32 i = 0; i < guids.GetCount(); ++i)
-        KeyMoved(guids[i], times[i]);
-      EditsEnd(true);
-      break;
-    }
-
-    case Type::AddKey:
-    {
-      // a key on every track of the row (both components of a pair)
-      if (e.m_iLane < 0 || static_cast<plUInt32>(e.m_iLane) >= m_Rows.GetCount())
+      if (edits.IsEmpty())
         break;
 
-      plHybridArray<plUuid, 2> tracks;
-      for (plInt32 iTrack : m_Rows[e.m_iLane])
-        tracks.PushBack(pClip->m_Tracks[iTrack].m_Guid);
-
-      EditsBegin("Add UI Animation Key");
-      for (const plUuid& track : tracks)
-        AddKeyRequested(track, plMath::Clamp(static_cast<float>(e.m_fTime), 0.0f, fDuration));
+      EditsBegin(e.m_Type == Type::ScaleKeys ? "Retime UI Animation Keys" : "Move UI Animation Keys");
+      for (const KeyInfo& edit : edits)
+      {
+        if (e.m_Type == Type::MoveCurveKeys)
+          KeyEdited(edit.m_Guid, edit.m_fTime, edit.m_fValue, edit.m_Color, edit.m_iEasing);
+        else
+          KeyMoved(edit.m_Guid, edit.m_fTime);
+      }
       EditsEnd(true);
+      JumpToTime(edits.PeekBack().m_fTime);
       break;
     }
+
+    case Type::LaneButton:
+      InsertKey(e.m_iLane, SnapTime(m_fPlayhead));
+      break;
+
+    case Type::AddKey:
+      InsertKey(e.m_iLane, static_cast<float>(e.m_fTime), m_bCurveMode ? &e.m_fValue : nullptr);
+      break;
 
     case Type::DeleteSelection:
     {
@@ -948,16 +823,24 @@ void plUiAnimationsPanel::OnTimelineEvent(const plEngineTrackViewEvent& e)
 
     case Type::KeyActivated:
     {
-      // a Tint key opens the colour dialog
       KeyRef ref;
-      const TrackInfo* pTrack = nullptr;
-      if (m_Keys.TryGetValue(e.m_uiId, ref) && FindKey(ref.m_KeyGuid, &pTrack) != nullptr && pTrack->m_iTarget == plUiAnimTarget::Tint)
-        PickKeyColor();
+      if (!m_Keys.TryGetValue(e.m_uiId, ref))
+        break;
+      const KeyInfo* pKey = FindKey(ref.m_KeyGuid);
+      if (!pKey)
+        break;
+      const float fTime = pKey->m_fTime;
+      m_SelectedTrack = ref.m_TrackGuid;
+      m_SelectedKey = ref.m_KeyGuid;
+      m_pTimeline->SetSelectedKeys(plMakeArrayPtr(&e.m_uiId, 1));
+      SetCurveMode(!m_bCurveMode);
+      JumpToTime(fTime);
       break;
     }
 
     case Type::LaneClicked:
-      SelectRow(e.m_iLane);
+      if (e.m_iLane >= 0 && static_cast<plUInt32>(e.m_iLane) < m_Rows.GetCount())
+        SelectRow(m_Rows[e.m_iLane]);
       break;
 
     case Type::ContextMenu:
@@ -967,6 +850,37 @@ void plUiAnimationsPanel::OnTimelineEvent(const plEngineTrackViewEvent& e)
     case Type::KeyPress:
     {
       const plEditorUiKeyEvent& key = *e.m_pKey;
+      if (key.m_uiModifiers == 0 && key.m_Key == plEditorUiKeyEvent::Key::Space)
+      {
+        TogglePlayback();
+        key.m_bHandled = true;
+        break;
+      }
+      if (key.m_uiModifiers == 0 && key.m_Key == plEditorUiKeyEvent::Key::Character)
+      {
+        switch (key.m_uiCharacter)
+        {
+          case 'c':
+          case 'C':
+            SetCurveMode(true);
+            break;
+          case 'k':
+          case 'K':
+            SetCurveMode(false);
+            break;
+          case 'i':
+          case 'I':
+            OnHeader(m_uiAddKey, 0);
+            break;
+          case ' ':
+            TogglePlayback();
+            break;
+          default:
+            return;
+        }
+        key.m_bHandled = true;
+        break;
+      }
       if (key.m_Key == plEditorUiKeyEvent::Key::Character && key.m_uiModifiers == plEditorUiPointerEvent::Control && (key.m_uiCharacter == 'a' || key.m_uiCharacter == 'A'))
       {
         plDynamicArray<plUInt64> all;
@@ -1028,11 +942,7 @@ void plUiAnimationsPanel::OnTimelineMenu(const plEngineTrackViewEvent& e)
     }
     else if (uiId == MenuId::AddKeyHere)
     {
-      plEngineTrackViewEvent add;
-      add.m_Type = plEngineTrackViewEvent::Type::AddKey;
-      add.m_iLane = iLane;
-      add.m_fTime = fTime;
-      OnTimelineEvent(add);
+      InsertKey(iLane, static_cast<float>(fTime));
     }
     else if (uiId == MenuId::SelectAll)
     {
@@ -1047,17 +957,29 @@ void plUiAnimationsPanel::OnTimelineMenu(const plEngineTrackViewEvent& e)
 void plUiAnimationsPanel::SelectRow(plInt32 iRow)
 {
   const ClipInfo* pClip = GetSelectedClip();
-  if (pClip == nullptr || iRow < 0 || static_cast<plUInt32>(iRow) >= m_Rows.GetCount())
+  if (!pClip || iRow < 0 || static_cast<plUInt32>(iRow) >= pClip->m_Tracks.GetCount())
     return;
-
-  // a pair selects its X component
-  m_SelectedTrack = pClip->m_Tracks[m_Rows[iRow][0]].m_Guid;
+  m_SelectedTrack = pClip->m_Tracks[iRow].m_Guid;
   m_SelectedKey = plUuid();
   m_pTimeline->ClearSelection();
-
+  RefreshHeader();
   RefreshTimeline();
-  RefreshCurves();
   RefreshKeyEditor();
+  RevealSelectedTrack();
+}
+
+void plUiAnimationsPanel::RevealSelectedTrack()
+{
+  if (m_bCurveMode)
+    return;
+  const plInt32 iRow = m_pHeader->GetSelected(m_uiTrack);
+  if (iRow >= 0)
+  {
+    const float fOffset = m_pTimeline->GetVerticalOffset();
+    const float fTop = iRow * s_fRowHeight;
+    if (fTop < fOffset || fTop + s_fRowHeight > fOffset + m_fLanesHeight)
+      m_pTimeline->SetVerticalOffset(fTop);
+  }
 }
 
 void plUiAnimationsPanel::SyncKeySelection()
@@ -1070,11 +992,16 @@ void plUiAnimationsPanel::SyncKeySelection()
     const bool bRowChanged = ref.m_TrackGuid != m_SelectedTrack;
     m_SelectedKey = ref.m_KeyGuid;
     m_SelectedTrack = ref.m_TrackGuid;
+    if (selection.GetCount() == 1)
+    {
+      if (const KeyInfo* pKey = FindKey(m_SelectedKey))
+        JumpToTime(pKey->m_fTime);
+    }
 
     if (bRowChanged)
     {
       RefreshTimeline();
-      RefreshCurves();
+      RefreshHeader();
     }
   }
   else
@@ -1123,132 +1050,101 @@ const plUiAnimationsPanel::KeyInfo* plUiAnimationsPanel::FindKey(const plUuid& k
 }
 
 //////////////////////////////////////////////////////////////////////////
-// Curve view
-
-void plUiAnimationsPanel::RefreshCurves()
+// Both modes use one ruler, so switching never resets horizontal zoom or snapping.
+void plUiAnimationsPanel::SetCurveMode(bool bCurves)
 {
-  // a drag in the curve view previews on its own until it ends
-  if (m_bCurveOperation)
-    return;
-
-  m_Curves.Clear();
-  m_CurveTracks.Clear();
-  m_CurveKeys.Clear();
-
-  // the selected row's number tracks; Tint tracks have no curve
-  const ClipInfo* pClip = GetSelectedClip();
-  for (plUInt32 r = 0; pClip != nullptr && r < m_Rows.GetCount(); ++r)
+  bCurves &= m_SelectedTrack.IsValid();
+  if (bCurves && !m_bCurveMode)
+    m_fSavedScroll = m_pTimeline->GetVerticalOffset();
+  const bool bReturning = !bCurves && m_bCurveMode;
+  m_bCurveMode = bCurves;
+  RefreshHeader();
+  RefreshTimeline();
+  RefreshKeyEditor();
+  if (bReturning)
   {
-    bool bSelected = false;
-    for (plInt32 iTrack : m_Rows[r])
-      bSelected |= pClip->m_Tracks[iTrack].m_Guid == m_SelectedTrack;
+    m_pTimeline->SetVerticalOffset(m_fSavedScroll);
+    RevealSelectedTrack();
+  }
+}
 
-    if (!bSelected)
-      continue;
-
-    for (plUInt32 t = 0; t < m_Rows[r].GetCount(); ++t)
+void plUiAnimationsPanel::ShowActions()
+{
+  enum : plUInt32
+  {
+    Settings = 1,
+    Trigger,
+    AddTrack,
+    AddKey,
+    PrevKey,
+    NextKey,
+    Loop,
+    RemoveTrack,
+    RemoveClip,
+    SnapFrame,
+    SnapMs,
+    SnapOff
+  };
+  plEditorUiMenu menu;
+  const bool bClip = GetSelectedClip() != nullptr;
+  menu.AddAction(plTranslate("GameUi.Animations.Settings"), Settings).m_bEnabled = bClip;
+  menu.AddAction(plTranslate("GameUi.Animations.PlayTooltip"), Trigger).m_bEnabled = bClip;
+  if (!m_pHeader->IsVisible(m_uiAddTrack))
+  {
+    menu.AddSeparator();
+    menu.AddAction(plTranslate("GameUi.Animations.AddTrack"), AddTrack).m_bEnabled = bClip;
+    menu.AddAction(plTranslate("GameUi.Animations.AddKey"), AddKey).m_bEnabled = m_SelectedTrack.IsValid();
+    menu.AddAction(plTranslate("GameUi.Animations.PrevKeyTooltip"), PrevKey).m_bEnabled = bClip;
+    menu.AddAction(plTranslate("GameUi.Animations.NextKeyTooltip"), NextKey).m_bEnabled = bClip;
+  }
+  if (!m_pHeader->IsVisible(m_uiLoop))
+  {
+    auto& loop = menu.AddAction(plTranslate("GameUi.Animations.Loop"), Loop);
+    loop.m_bCheckable = true;
+    loop.m_bChecked = m_pHeader->IsChecked(m_uiLoop);
+  }
+  if (!m_pHeader->IsVisible(m_uiSnap))
+  {
+    menu.AddHeader(plTranslate("GameUi.Animations.Snap"));
+    const char* options[] = {"GameUi.Animations.SnapFrame", "GameUi.Animations.SnapTenMs", "GameUi.Animations.SnapOff"};
+    for (plUInt32 i = 0; i < PL_ARRAY_SIZE(options); ++i)
     {
-      const TrackInfo& track = pClip->m_Tracks[m_Rows[r][t]];
-      if (track.m_iTarget == plUiAnimTarget::Tint)
-        continue;
-
-      plSingleCurveData* pCurve = PL_DEFAULT_NEW(plSingleCurveData);
-      pCurve->m_CurveColor = m_Rows[r].GetCount() > 1 ? plEditorUi::Axis(t) : GetTargetColor(track.m_iTarget);
-
-      // Easing maps to tangent modes: Linear, or flat Fixed Length tangents where the segment eases in or out.
-      plDynamicArray<plUuid>& keys = m_CurveKeys.ExpandAndGetRef();
-      for (plUInt32 k = 0; k < track.m_Keys.GetCount(); ++k)
+      auto& action = menu.AddAction(plTranslate(options[i]), SnapFrame + i);
+      action.m_bCheckable = true;
+      action.m_bChecked = m_pHeader->GetSelected(m_uiSnap) == static_cast<plInt32>(i);
+    }
+  }
+  menu.AddSeparator();
+  menu.AddAction(plTranslate("GameUi.Animations.RemoveTrack"), RemoveTrack).m_bEnabled = m_SelectedTrack.IsValid();
+  menu.AddAction(plTranslate("GameUi.Animations.RemoveClip"), RemoveClip).m_bEnabled = bClip;
+  m_pHeader->ShowMenu(m_uiActions, menu, [this](plUInt32 id)
+    {
+      const auto* pClip = GetSelectedClip();
+      if (id == AddTrack)
+        m_pHeader->Activate(m_uiAddTrack);
+      else if (id == AddKey)
+        m_pHeader->Activate(m_uiAddKey);
+      else if (id == PrevKey)
+        m_pHeader->Activate(m_uiPrevKey);
+      else if (id == NextKey)
+        m_pHeader->Activate(m_uiNextKey);
+      else if (id == Loop)
+        m_pHeader->Activate(m_uiLoop);
+      else if (id >= SnapFrame && id <= SnapOff)
+        m_pHeader->Activate(m_uiSnap, id - SnapFrame);
+      else if (pClip)
       {
-        const KeyInfo& key = track.m_Keys[k];
-        const plInt32 iEasingBefore = k > 0 ? track.m_Keys[k - 1].m_iEasing : plUiAnimEasing::Linear;
-
-        plCurveControlPointData& cp = pCurve->m_ControlPoints.ExpandAndGetRef();
-        cp.m_iTick = static_cast<plInt64>(plMath::Round(key.m_fTime * s_fTicksPerSecond));
-        cp.m_fValue = key.m_fValue;
-        cp.m_bTangentsLinked = false;
-        cp.m_RightTangentMode = (key.m_iEasing == plUiAnimEasing::EaseIn || key.m_iEasing == plUiAnimEasing::EaseInOut) ? plCurveTangentMode::FixedLength : plCurveTangentMode::Linear;
-        cp.m_LeftTangentMode = (iEasingBefore == plUiAnimEasing::EaseOut || iEasingBefore == plUiAnimEasing::EaseInOut) ? plCurveTangentMode::FixedLength : plCurveTangentMode::Linear;
-        cp.m_LeftTangent = plVec2(-0.1f, 0.0f);
-        cp.m_RightTangent = plVec2(0.1f, 0.0f);
-        keys.PushBack(key.m_Guid);
-      }
-
-      m_Curves.m_Curves.PushBack(pCurve);
-      m_CurveTracks.PushBack(track.m_Guid);
-    }
-
-    break;
-  }
-
-  plHybridArray<plString, 2> names;
-  for (const plUuid& trackGuid : m_CurveTracks)
-  {
-    const TrackInfo* pTrack = nullptr;
-    for (const TrackInfo& track : pClip->m_Tracks)
-    {
-      if (track.m_Guid == trackGuid)
-        pTrack = &track;
-    }
-
-    names.PushBack(pTrack != nullptr ? plString(GetTargetName(pTrack->m_iTarget)) : plString());
-  }
-
-  m_pCurveView->SetCurveExtents(0, pClip != nullptr ? pClip->m_fDuration : 1.0, true, true);
-  m_pCurveView->SetCurves(m_Curves);
-  m_pCurveView->SetCurveNames(names, "Selected row");
-  m_pCurveView->SetScrubberPosition(m_fPlayhead);
-}
-
-void plUiAnimationsPanel::BeginCpChanges(plStringView sName)
-{
-  EditsBegin(sName);
-}
-
-void plUiAnimationsPanel::EndCpChanges()
-{
-  EditsEnd(true);
-}
-
-void plUiAnimationsPanel::BeginOperation(plStringView sName)
-{
-  // during a drag the curve view previews on its own; the keys it moves are the ones it was given
-  m_bCurveOperation = true;
-  EditsBegin(sName);
-}
-
-void plUiAnimationsPanel::EndOperation(bool bCommit)
-{
-  EditsEnd(bCommit);
-  m_bCurveOperation = false;
-  RefreshCurves();
-}
-
-void plUiAnimationsPanel::CpMoved(plUInt32 uiCurve, plUInt32 uiPoint, plInt64 iTick, double fValue)
-{
-  if (uiCurve >= m_CurveKeys.GetCount() || uiPoint >= m_CurveKeys[uiCurve].GetCount())
-    return;
-
-  const plUuid keyGuid = m_CurveKeys[uiCurve][uiPoint];
-  const KeyInfo* pKey = FindKey(keyGuid);
-  if (pKey == nullptr)
-    return;
-
-  const ClipInfo* pClip = GetSelectedClip();
-  const float fTime = plMath::Clamp(static_cast<float>(iTick / s_fTicksPerSecond), 0.0f, pClip != nullptr ? pClip->m_fDuration : 3600.0f);
-  KeyEdited(keyGuid, fTime, static_cast<float>(fValue), pKey->m_Color, pKey->m_iEasing);
-}
-
-void plUiAnimationsPanel::InsertCp(plUInt32 uiCurve, plInt64 iTick, double fValue)
-{
-  PL_IGNORE_UNUSED(fValue);
-  if (uiCurve < m_CurveTracks.GetCount())
-    AddKeyRequested(m_CurveTracks[uiCurve], static_cast<float>(iTick / s_fTicksPerSecond));
-}
-
-void plUiAnimationsPanel::CpDeleted(plUInt32 uiCurve, plUInt32 uiPoint)
-{
-  if (uiCurve < m_CurveKeys.GetCount() && uiPoint < m_CurveKeys[uiCurve].GetCount())
-    RemoveKeyRequested(m_CurveKeys[uiCurve][uiPoint]);
+        PausePlayback();
+        const plUuid guid = pClip->m_Guid;
+        if (id == Settings)
+          ClipActivated(guid);
+        else if (id == Trigger)
+          PlayRequested(pClip->m_sName);
+        else if (id == RemoveClip)
+          RemoveClipRequested(guid);
+        else if (id == RemoveTrack)
+          RemoveSelectedTrack();
+      } });
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1260,8 +1156,8 @@ void plUiAnimationsPanel::RefreshKeyEditor()
   const KeyInfo* pKey = m_SelectedKey.IsValid() ? FindKey(m_SelectedKey, &pTrack) : nullptr;
   const bool bTint = pTrack != nullptr && pTrack->m_iTarget == plUiAnimTarget::Tint;
 
-  m_pBottom->SetEnabled(m_uiAddTrack, GetSelectedClip() != nullptr);
-  m_pBottom->SetEnabled(m_uiRemoveTrack, m_SelectedTrack.IsValid());
+  m_pBottom->SetVisible(m_uiKeyValue, !bTint);
+  m_pBottom->SetVisible(m_uiKeyColor, bTint);
   m_pBottom->SetEnabled(m_uiKeyTime, pKey != nullptr);
   m_pBottom->SetEnabled(m_uiKeyValue, pKey != nullptr && !bTint);
   m_pBottom->SetEnabled(m_uiKeyColor, pKey != nullptr && bTint);
@@ -1271,9 +1167,9 @@ void plUiAnimationsPanel::RefreshKeyEditor()
   plStringBuilder s;
   if (pKey != nullptr)
   {
-    s.SetFormat("{}", plArgF(pKey->m_fTime, 2));
+    s.SetFormat("{}", plArgF(pKey->m_fTime, 3));
     m_pBottom->SetText(m_uiKeyTime, s);
-    s.SetFormat("{}", plArgF(pKey->m_fValue, 2));
+    s.SetFormat("{}", plArgF(pKey->m_fValue, 3));
     m_pBottom->SetText(m_uiKeyValue, bTint ? plStringView() : s.GetView());
     m_pBottom->SetSelected(m_uiKeyEasing, plMath::Clamp(pKey->m_iEasing, 0, 3));
   }
@@ -1289,15 +1185,8 @@ void plUiAnimationsPanel::RefreshKeyEditor()
 
 void plUiAnimationsPanel::OnKeyEditor(plUInt32 uiControl, plInt32 iValue)
 {
-  if (uiControl == m_uiAddTrack)
-  {
-    if (const ClipInfo* pClip = GetSelectedClip())
-      AddTrackRequested(pClip->m_Guid);
-  }
-  else if (uiControl == m_uiRemoveTrack)
-    RemoveSelectedTrack();
-  else if (uiControl == m_uiKeyTime || uiControl == m_uiKeyValue)
-    EmitKeyEdited();
+  if (uiControl == m_uiKeyTime || uiControl == m_uiKeyValue)
+    EmitKeyEdited(uiControl);
   else if (uiControl == m_uiKeyColor)
     PickKeyColor();
   else if (uiControl == m_uiKeyEasing)
@@ -1310,22 +1199,29 @@ void plUiAnimationsPanel::OnKeyEditor(plUInt32 uiControl, plInt32 iValue)
   }
 }
 
-void plUiAnimationsPanel::EmitKeyEdited()
+void plUiAnimationsPanel::EmitKeyEdited(plUInt32 uiControl)
 {
   const KeyInfo* pKey = FindKey(m_SelectedKey);
-  if (pKey == nullptr)
+  const ClipInfo* pClip = GetSelectedClip();
+  if (!pKey || !pClip)
     return;
 
-  double fTime = pKey->m_fTime, fValue = pKey->m_fValue;
-  plConversionUtils::StringToFloat(m_pBottom->GetText(m_uiKeyTime), fTime).IgnoreResult();
-  plConversionUtils::StringToFloat(m_pBottom->GetText(m_uiKeyValue), fValue).IgnoreResult();
-
-  KeyEdited(m_SelectedKey, static_cast<float>(fTime), static_cast<float>(fValue), pKey->m_Color, pKey->m_iEasing);
+  double fInput = 0;
+  if (plConversionUtils::StringToFloat(m_pBottom->GetText(uiControl), fInput).Failed())
+  {
+    RefreshKeyEditor();
+    return;
+  }
+  // Never round the untouched field through its formatted display text.
+  const float fTime = uiControl == m_uiKeyTime ? plMath::Clamp(static_cast<float>(fInput), 0.0f, pClip->m_fDuration) : pKey->m_fTime;
+  const float fValue = uiControl == m_uiKeyValue ? static_cast<float>(fInput) : pKey->m_fValue;
+  KeyEdited(m_SelectedKey, fTime, fValue, pKey->m_Color, pKey->m_iEasing);
+  JumpToTime(fTime);
 }
 
 void plUiAnimationsPanel::SetSelectedEasing(plInt32 iEasing)
 {
-  // every selected number key in one undo step
+  // Every selected key in one undo step, including tint keys.
   plDynamicArray<KeyRef> keys;
   GetSelectedKeys(keys);
 
@@ -1364,29 +1260,9 @@ void plUiAnimationsPanel::PickKeyColor()
 
 void plUiAnimationsPanel::RemoveSelectedTrack()
 {
-  const ClipInfo* pClip = GetSelectedClip();
-  if (!m_SelectedTrack.IsValid() || pClip == nullptr)
-    return;
-
-  // a pair row removes both of its component tracks
-  plHybridArray<plUuid, 2> tracks;
-  for (const auto& row : m_Rows)
-  {
-    bool bSelected = false;
-    for (plInt32 iTrack : row)
-      bSelected |= pClip->m_Tracks[iTrack].m_Guid == m_SelectedTrack;
-
-    if (bSelected)
-    {
-      for (plInt32 iTrack : row)
-        tracks.PushBack(pClip->m_Tracks[iTrack].m_Guid);
-    }
-  }
-
-  EditsBegin("Remove UI Animation Track");
-  for (const plUuid& track : tracks)
+  const plUuid track = m_SelectedTrack;
+  if (track.IsValid())
     RemoveTrackRequested(track);
-  EditsEnd(true);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1410,12 +1286,6 @@ void plUiAnimationsPanel::ClipActivated(const plUuid& clipGuid)
     m_OnClipActivated(clipGuid);
 }
 
-void plUiAnimationsPanel::ClipRenamed(const plUuid& clipGuid, plStringView sNewName)
-{
-  if (m_OnClipRenamed.IsValid())
-    m_OnClipRenamed(clipGuid, sNewName);
-}
-
 void plUiAnimationsPanel::ClipDurationChanged(const plUuid& clipGuid, float fNewDuration)
 {
   if (m_OnClipDurationChanged.IsValid())
@@ -1434,10 +1304,60 @@ void plUiAnimationsPanel::RemoveTrackRequested(const plUuid& trackGuid)
     m_OnRemoveTrackRequested(trackGuid);
 }
 
-void plUiAnimationsPanel::AddKeyRequested(const plUuid& trackGuid, float fTime)
+void plUiAnimationsPanel::InsertKey(plInt32 iLane, float fTime, const double* pValue)
 {
-  if (m_OnAddKeyRequested.IsValid())
-    m_OnAddKeyRequested(trackGuid, fTime);
+  const ClipInfo* pClip = GetSelectedClip();
+  if (!pClip || iLane < 0 || static_cast<plUInt32>(iLane) >= m_Rows.GetCount())
+    return;
+
+  const TrackInfo& track = pClip->m_Tracks[m_Rows[iLane]];
+  const plUuid trackGuid = track.m_Guid;
+  fTime = plMath::Clamp(fTime, 0.0f, pClip->m_fDuration);
+  KeyInfo key;
+  if (track.m_iTarget == plUiAnimTarget::Scale || track.m_iTarget == plUiAnimTarget::Fill || track.m_iTarget == plUiAnimTarget::Opacity)
+    key.m_fValue = 1.0f;
+
+  // Evaluate at the insertion time. A double-click in the expanded graph supplies a new value instead.
+  const KeyInfo* pPrevious = nullptr;
+  for (const KeyInfo& next : track.m_Keys)
+  {
+    if (plMath::Abs(next.m_fTime - fTime) < 0.00001f)
+    {
+      key = next;
+      break;
+    }
+    if (next.m_fTime > fTime)
+    {
+      const KeyInfo& prev = pPrevious ? *pPrevious : next;
+      const float t = pPrevious ? (fTime - prev.m_fTime) / (next.m_fTime - prev.m_fTime) : 0.0f;
+      const float fWeight = static_cast<float>(GetEasing(prev.m_iEasing)(t));
+      key.m_fValue = plMath::Lerp(prev.m_fValue, next.m_fValue, fWeight);
+      key.m_Color = plMath::Lerp(prev.m_Color, next.m_Color, fWeight);
+      key.m_iEasing = prev.m_iEasing;
+      break;
+    }
+    pPrevious = &next;
+    key.m_fValue = next.m_fValue;
+    key.m_Color = next.m_Color;
+    key.m_iEasing = next.m_iEasing;
+  }
+  if (!key.m_Guid.IsValid() && m_OnAddKeyRequested.IsValid())
+  {
+    key.m_fTime = fTime;
+    if (pValue && track.m_iTarget != plUiAnimTarget::Tint)
+      key.m_fValue = static_cast<float>(*pValue);
+    key.m_Guid = m_OnAddKeyRequested(trackGuid, key);
+  }
+  if (!key.m_Guid.IsValid())
+    return;
+
+  m_SelectedTrack = trackGuid;
+  m_SelectedKey = key.m_Guid;
+  m_pTimeline->ClearSelection();
+  RefreshHeader();
+  RefreshTimeline();
+  RefreshKeyEditor();
+  JumpToTime(key.m_fTime);
 }
 
 void plUiAnimationsPanel::RemoveKeyRequested(const plUuid& keyGuid)

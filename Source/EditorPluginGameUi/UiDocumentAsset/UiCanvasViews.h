@@ -36,7 +36,7 @@ public:
   plUiCanvasToolBarView();
 
   /// Height of the toolbar row.
-  static constexpr float Height = 68.0f;
+  static constexpr float Height = 42.0f;
   plDelegate<void(plStringView)> m_OnAction;
   void SetInspection(bool active, bool frozen = false, plUInt32 bounds = 1, bool game = false);
 
@@ -63,15 +63,12 @@ private:
   };
 
   void BuildDocument();
-  void BuildStudioBar(class plUiPanel* root);
   bool m_bInspect = false, m_bFrozen = false, m_bGame = false;
   plUInt32 m_uiBounds = 1;
-  plDynamicArray<plString> m_Overflow;
-  float m_fMoreX = 0;
+  float m_fViewX = 0;
   void OpenMenu(Control control);
   void WriteToggleState(Control control);
   Choices& GetChoices(Control control);
-  bool HandleLanguageClick(plStringView sIdentifier);
 
   Choices m_Device;
   Choices m_Zoom;

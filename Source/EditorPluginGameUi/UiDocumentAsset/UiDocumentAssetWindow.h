@@ -36,7 +36,6 @@ class plUiDocumentAssetDocumentWindow : public plEngineDocumentWindow
 public:
   plUiDocumentAssetDocumentWindow(plAssetDocument* pDocument);
   ~plUiDocumentAssetDocumentWindow();
-  void AttachStudio(plEditorUiDocumentFrame* frame);
 
   struct ElementListEntry
   {
@@ -59,13 +58,22 @@ protected:
   virtual void ProcessMessageEventHandler(const plEditorEngineDocumentMsg* pMsg) override;
 
 private:
+  friend class plUiStudioWorkspace;
+  friend class plUiWorkspaceAction;
+  static plEvent<const plDocument*> s_ModeChanged;
+  void SyncWorkspaceMode();
+  void ShowTool(plStringView id, bool toggle = false);
+  void AttachStudio(plEditorUiDocumentFrame* frame);
   void StudioAction(plStringView action);
   void SetInspection(bool enabled);
   void Inspect(plStringView command, const plVariant& value = {});
-  void BuildInspectionPanels();
   plEditorUiDocumentFrame* m_pFrame = nullptr;
   plUiStudioPanel* m_InspectionPanels[3] = {};
-  plDynamicArray<plString> m_DesignTabs;
+  plString m_sInspectorTab = "Design";
+  plDynamicArray<plString> m_HiddenPanels;
+  plDynamicArray<plString> m_PreviousTabs;
+  plDynamicArray<plString> m_OpenedPanels;
+  plUInt32 m_uiStudioRevision = 1;
   plDynamicArray<plUuid> m_DesignSelection;
   plDynamicArray<plUInt64> m_RuntimePath;
   plVec2 m_RuntimeSize = plVec2::MakeZero();
@@ -265,7 +273,6 @@ private:
 
   void CreateAnimationsPanel();
   void UpdateAnimationsList();
-  void OnClipRenamed(const plUuid& clipGuid, plStringView sName);
   void OnClipDurationChanged(const plUuid& clipGuid, float fDuration);
   void OnAnimationEditsBegin(plStringView sName);
   void OnAnimationEditsEnd(bool bCommit);
@@ -274,7 +281,7 @@ private:
   void OnClipActivated(const plUuid& clipGuid);
   void OnAddTrackRequested(const plUuid& clipGuid);
   void OnRemoveTrackRequested(const plUuid& trackGuid);
-  void OnAddKeyRequested(const plUuid& trackGuid, float fTime, bool bSelectKey = true);
+  plUuid OnAddKeyRequested(const plUuid& trackGuid, const plUiAnimationsPanel::KeyInfo& key);
   void OnRemoveKeyRequested(const plUuid& keyGuid);
   void OnKeyMoved(const plUuid& keyGuid, float fNewTime);
   void OnKeyEdited(const plUiAnimationsPanel::KeyInfo& key);

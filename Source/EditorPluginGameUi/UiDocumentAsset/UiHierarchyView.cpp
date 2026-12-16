@@ -357,6 +357,14 @@ void plUiHierarchyView::CollectItems()
   collect(collect, GetPropertiesObject(m_pDocument), 0);
 }
 
+void plUiHierarchyView::SetAllExpanded(bool expand)
+{
+  if (expand)
+    m_pTree->ExpandAll();
+  else
+    m_pTree->CollapseAll();
+}
+
 void plUiHierarchyView::Refresh()
 {
   if (!m_pTree)

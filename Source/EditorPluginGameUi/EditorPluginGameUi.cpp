@@ -4,6 +4,7 @@
 #include <EditorFramework/Actions/ProjectActions.h>
 #include <EditorFramework/EditorApp/EditorApp.h>
 #include <EditorPluginGameUi/UiDocumentAsset/UiDocumentShellPanels.h>
+#include <EditorPluginGameUi/UiDocumentAsset/UiDocumentAssetWindow.h>
 #include <EditorPluginGameUi/UiImport/UiImportFigma.h>
 #include <EditorUi/Widgets.h>
 #include <Foundation/Configuration/Plugin.h>
@@ -18,6 +19,56 @@
 
 static plActionDescriptorHandle s_hImportFromFigma;
 static plActionDescriptorHandle s_hGameUiToolBarCategory;
+static plActionDescriptorHandle s_hDesign, s_hInspect, s_hBlackboard, s_hInsert;
+
+class plUiWorkspaceAction final : public plButtonAction
+{
+  PL_ADD_DYNAMIC_REFLECTION(plUiWorkspaceAction, plButtonAction);
+
+public:
+  plUiWorkspaceAction(const plActionContext& context, const char* name, const char* command, plEditorUi::Icon icon)
+    : plButtonAction(context, name, false, plEditorUi::IconPath(icon).GetData())
+    , m_Command(command)
+  {
+    SetCheckable(m_Command == "Design" || m_Command == "Play", false);
+    plUiDocumentAssetDocumentWindow::s_ModeChanged.AddEventHandler(plMakeDelegate(&plUiWorkspaceAction::UpdateMode, this));
+    UpdateMode(context.m_pDocument);
+  }
+
+  ~plUiWorkspaceAction() override
+  {
+    plUiDocumentAssetDocumentWindow::s_ModeChanged.RemoveEventHandler(plMakeDelegate(&plUiWorkspaceAction::UpdateMode, this));
+  }
+
+  void Execute(const plVariant&) override
+  {
+    if (auto* win = Window())
+      win->StudioAction(m_Command);
+  }
+
+private:
+  plUiDocumentAssetDocumentWindow* Window() const
+  {
+    return dynamic_cast<plUiDocumentAssetDocumentWindow*>(plDocumentWindow::FindWindowByDocument(GetContext().m_pDocument));
+  }
+
+  void UpdateMode(const plDocument* doc)
+  {
+    if (doc != GetContext().m_pDocument)
+      return;
+    if (auto* win = Window())
+    {
+      const bool design = !win->m_bInspect && !win->m_bInteractMode;
+      SetEnabled(IsCheckable() || design, false);
+      SetChecked(m_Command == "Design" ? design : m_Command == "Play" && win->m_bInspect);
+    }
+  }
+
+  plStringView m_Command;
+};
+
+PL_BEGIN_DYNAMIC_REFLECTED_TYPE(plUiWorkspaceAction, 1, plRTTINoAllocator)
+PL_END_DYNAMIC_REFLECTED_TYPE;
 
 /// The package's icon folder: the icons under their ids (":/AssetIcons/GameUi.svg" is
 /// "EditorIcons/AssetIcons/GameUi.svg", ":/GameUiIcons/Icons/Anchor.svg" is "EditorIcons/GameUiIcons/Icons/Anchor.svg").
@@ -122,6 +173,12 @@ void OnLoadPlugin()
     plProjectActions::AddProjectMenuMapper(plMakeDelegate(&MapGameUiProjectMenuActions));
 
     s_hGameUiToolBarCategory = PL_REGISTER_CATEGORY("GameUiCategory");
+    s_hDesign = PL_REGISTER_ACTION_2("Design UI", plActionScope::Document, "GameUi", "", plUiWorkspaceAction, "Design", plEditorUi::Icon::Grid);
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+    s_hInspect = PL_REGISTER_ACTION_2("Play - inspect screen UI", plActionScope::Document, "GameUi", "", plUiWorkspaceAction, "Play", plEditorUi::Icon::Play);
+#endif
+    s_hBlackboard = PL_REGISTER_ACTION_2("Blackboard and mock data", plActionScope::Document, "GameUi", "", plUiWorkspaceAction, "Bindings", plEditorUi::Icon::List);
+    s_hInsert = PL_REGISTER_ACTION_2("Insert widget", plActionScope::Document, "GameUi", "", plUiWorkspaceAction, "Palette", plEditorUi::Icon::Add);
   }
   // UI Document asset
   {
@@ -147,6 +204,12 @@ void OnLoadPlugin()
       plActionMap* pMap = plActionMapManager::GetActionMap("UiDocumentAssetToolBar");
       pMap->MapAction(s_hGameUiToolBarCategory, "", 11.0f);
       pMap->MapAction(s_hImportFromFigma, "GameUiCategory", 1.0f);
+      pMap->MapAction(s_hDesign, "GameUiCategory", 2.0f);
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+      pMap->MapAction(s_hInspect, "GameUiCategory", 3.0f);
+#endif
+      pMap->MapAction(s_hBlackboard, "GameUiCategory", 4.0f);
+      pMap->MapAction(s_hInsert, "GameUiCategory", 5.0f);
     }
   }
 
@@ -203,6 +266,12 @@ void OnUnloadPlugin()
   plUiDocumentShellPanels::Unregister();
   plProjectActions::RemoveProjectMenuMapper(plMakeDelegate(&MapGameUiProjectMenuActions));
   plActionManager::UnregisterAction(s_hImportFromFigma);
+  plActionManager::UnregisterAction(s_hDesign);
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+  plActionManager::UnregisterAction(s_hInspect);
+#endif
+  plActionManager::UnregisterAction(s_hBlackboard);
+  plActionManager::UnregisterAction(s_hInsert);
   plActionManager::UnregisterAction(s_hGameUiToolBarCategory);
   plPropertyMetaState::GetSingleton()->m_Events.RemoveEventHandler(&UiElementMetaState);
   plPropertyMetaState::GetSingleton()->m_Events.RemoveEventHandler(&CanvasComponentMetaState);
