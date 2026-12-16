@@ -41,6 +41,8 @@ The Game UI runtime (plGameUiPlugin) ships with the engine; this package adds it
 	Component { string %Name{"runtime-win64"} string %Platform{"win64"} }
 	Component { string %Name{"runtime-linux64"} string %Platform{"linux64"} string %AbiTag{"linux64-clang18-0.13.0-abi7-dev"} }
 	Component { string %Name{"runtime-macos64"} string %Platform{"macos64"} string %AbiTag{"macosarm64-clang17-0.13.0-abi7-dev"} }
+	// Carries the SDK's own Android build of plGameUiPlugin, as runtime-win64 carries its Windows build.
+	Component { string %Name{"runtime-android-arm64"} string %Platform{"android-arm64"} }
 	Component { string %Name{"editor-win64"} string %Platform{"win64"} }
 	Component { string %Name{"icon"} string %Platform{"any"} }
 	Component { string %Name{"banner"} string %Platform{"any"} }

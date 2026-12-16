@@ -7,6 +7,7 @@
 #include <EditorUi/Surface.h>
 #include <Foundation/Strings/TranslationLookup.h>
 #include <GameUiPlugin/Elements/UiElements.h>
+#include <GameUiPlugin/Elements/UiTouchControls.h>
 
 namespace
 {
@@ -43,6 +44,7 @@ plUiPaletteView::plUiPaletteView()
   addGroup("GameUi.Palette.GroupContainers", {plGetStaticRTTI<plUiPanel>(), plGetStaticRTTI<plUiStackPanel>(), plGetStaticRTTI<plUiGridPanel>(), plGetStaticRTTI<plUiScrollView>()});
   addGroup("GameUi.Palette.GroupVisual", {plGetStaticRTTI<plUiImage>(), plGetStaticRTTI<plUiText>(), plGetStaticRTTI<plUiPathElement>()});
   addGroup("GameUi.Palette.GroupControls", {plGetStaticRTTI<plUiButton>(), plGetStaticRTTI<plUiToggle>(), plGetStaticRTTI<plUiSlider>(), plGetStaticRTTI<plUiTextInput>(), plGetStaticRTTI<plUiProgressBar>(), plGetStaticRTTI<plUiItemList>()});
+  addGroup("GameUi.Palette.GroupTouch", {plGetStaticRTTI<plUiTouchJoystick>(), plGetStaticRTTI<plUiTouchButton>()});
   addGroup("GameUi.Palette.GroupAdvanced", {plGetStaticRTTI<plUiSubDocument>(), plGetStaticRTTI<plUiSpacer>()});
 
   if (!IsReady())
