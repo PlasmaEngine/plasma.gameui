@@ -5,6 +5,7 @@
 #include <EditorPluginGameUi/UiDocumentAsset/UiLocalization.h>
 #include <EditorPluginGameUi/UiFontAsset/UiFontAsset.h>
 #include <Foundation/IO/FileSystem/FileReader.h>
+#include <GameUiPlugin/Elements/UiRichText.h>
 #include <GameUiPlugin/Resources/UiFontResource.h>
 #include <Texture/Utils/TexturePacker.h>
 
@@ -352,6 +353,51 @@ plTransformStatus plUiFontAssetDocument::InternalTransformAsset(plStreamWriter& 
 
   if (stream.WriteBytes(bytes.data(), bytes.size()).Failed())
     return plStatus("Failed to write UI font resource");
+
+  // runtime fallbacks, bold / italic faces and language faces follow the font data (plUiFontFaces)
+  plUiFontFaces faces;
+  auto fontHandle = [](const plString& sAsset)
+  { return sAsset.IsEmpty() ? plUiFontResourceHandle() : plResourceManager::LoadResource<plUiFontResource>(sAsset); };
+
+  // a rich text run holds the font and its fallbacks in a fixed array, so later fallbacks would never be searched
+  constexpr plUInt32 uiMaxFallbacks = plUiRichLayoutRun::MaxFonts - 1;
+  for (const plString& sFallback : pProp->m_RuntimeFallbacks)
+  {
+    if (sFallback.IsEmpty())
+      continue;
+
+    if (faces.m_RuntimeFallbacks.GetCount() >= uiMaxFallbacks)
+    {
+      plLog::Warning("UI Font '{}': only the first {} runtime fallbacks are used.", GetDocumentPath(), uiMaxFallbacks);
+      break;
+    }
+
+    faces.m_RuntimeFallbacks.PushBack(fontHandle(sFallback));
+  }
+
+  faces.m_hBold = fontHandle(pProp->m_sBoldFace);
+  faces.m_hItalic = fontHandle(pProp->m_sItalicFace);
+  faces.m_hBoldItalic = fontHandle(pProp->m_sBoldItalicFace);
+
+  for (const plUiFontLanguageFace& face : pProp->m_LanguageFaces)
+  {
+    if (face.m_sLanguage.IsEmpty() || face.m_sFont.IsEmpty())
+      continue;
+
+    // the font resource rejects the whole faces block above this many
+    if (faces.m_LanguageFaces.GetCount() >= plUiFontFaces::MaxLanguageFaces)
+    {
+      plLog::Warning("UI Font '{}': only the first {} language faces are used.", GetDocumentPath(), plUiFontFaces::MaxLanguageFaces);
+      break;
+    }
+
+    plUiFontFaces::LanguageFace& languageFace = faces.m_LanguageFaces.ExpandAndGetRef();
+    languageFace.m_sLanguage = face.m_sLanguage;
+    languageFace.m_hFont = fontHandle(face.m_sFont);
+  }
+
+  if (!faces.IsEmpty())
+    faces.Write(stream);
 
   return plStatus(PL_SUCCESS);
 }

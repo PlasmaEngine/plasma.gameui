@@ -140,6 +140,7 @@ namespace
     {
       plStringBuilder sDecoded;
       plUiImportUtils::DecodeEntities(sRaw, sDecoded);
+      ref_node.m_sInlineText.Append(sDecoded.GetView());
 
       if (m_bLenient)
       {
@@ -210,6 +211,7 @@ namespace
           else
             szTextEnd = m_szEnd;
           stack.PeekBack()->m_sText.Append(plStringView(szStart, szTextEnd));
+          stack.PeekBack()->m_sInlineText.Append(plStringView(szStart, szTextEnd));
           continue;
         }
 
@@ -279,6 +281,8 @@ namespace
         plUiMarkupNode* pNode = PL_DEFAULT_NEW(plUiMarkupNode);
         pNode->m_sTag = sTag;
         pNode->m_pParent = stack.PeekBack();
+        pNode->m_uiParentTextOffset = stack.PeekBack()->m_sText.GetElementCount();
+        pNode->m_uiParentInlineOffset = stack.PeekBack()->m_sInlineText.GetElementCount();
         stack.PeekBack()->m_Children.PushBack(pNode);
 
         ReadAttributes(*pNode);
@@ -367,4 +371,254 @@ plUniquePtr<plUiMarkupNode> plUiMarkupParser::Parse(plStringView sContent, bool 
   parser.Run(*pRoot);
 
   return pRoot;
+}
+
+namespace
+{
+  enum class InlineKind
+  {
+    NotInline,
+    Plain, ///< its text, no tag (span without colour, Run, small)
+    Bold,
+    Italic,
+    Underline,
+    Strike,
+    Link,
+    LineBreak,
+  };
+
+  InlineKind GetInlineKind(const plUiMarkupNode& node)
+  {
+    const plStringView sTag = node.GetLocalTag();
+
+    if (sTag.IsEqual_NoCase("b") || sTag.IsEqual_NoCase("strong") || sTag == "Bold")
+      return InlineKind::Bold;
+    if (sTag.IsEqual_NoCase("i") || sTag.IsEqual_NoCase("em") || sTag == "Italic")
+      return InlineKind::Italic;
+    if (sTag.IsEqual_NoCase("u") || sTag == "Underline")
+      return InlineKind::Underline;
+    if (sTag.IsEqual_NoCase("s") || sTag.IsEqual_NoCase("del") || sTag.IsEqual_NoCase("strike"))
+      return InlineKind::Strike;
+    if (sTag.IsEqual_NoCase("a") || sTag == "Hyperlink")
+      return InlineKind::Link;
+    if (sTag.IsEqual_NoCase("br") || sTag == "LineBreak")
+      return InlineKind::LineBreak;
+    if (sTag.IsEqual_NoCase("span") || sTag.IsEqual_NoCase("small") || sTag == "Run" || sTag == "Span")
+      return InlineKind::Plain;
+    return InlineKind::NotInline;
+  }
+
+  /// "#rrggbb" from an inline CSS "color: ..." or a XAML Foreground="#..."; empty when there is none in hex.
+  plStringView FindInlineColor(const plUiMarkupNode& node)
+  {
+    plStringView sValue = node.GetAttribute("Foreground");
+    if (sValue.IsEmpty())
+    {
+      const plStringView sStyle = node.GetAttribute("style");
+      const char* szColor = sStyle.FindSubString_NoCase("color");
+      if (szColor == nullptr)
+        return {};
+      // not background-color
+      if (szColor > sStyle.GetStartPointer() && szColor[-1] == '-')
+        return {};
+
+      const char* szValue = plStringUtils::FindSubString(szColor, ":", sStyle.GetEndPointer());
+      if (szValue == nullptr)
+        return {};
+      ++szValue;
+      const char* szEnd = plStringUtils::FindSubString(szValue, ";", sStyle.GetEndPointer());
+      sValue = plStringView(szValue, szEnd != nullptr ? szEnd : sStyle.GetEndPointer());
+    }
+
+    sValue.Trim(" \t");
+    return sValue.StartsWith("#") ? sValue : plStringView();
+  }
+
+  /// Writes inline text with whitespace collapsed across element boundaries: a run of spaces, tabs and newlines in the
+  /// source becomes one space, none at the start of a line. A pending space goes before an opening tag and after a
+  /// closing one, so a style or a link never starts or ends with it.
+  struct InlineWriter
+  {
+    plStringBuilder& m_sOut;
+    bool m_bMarkup = true;
+    bool m_bAnyTag = false;
+    bool m_bLineStart = true;
+    bool m_bPendingSpace = false;
+    bool m_bSpaceWritten = false; ///< the last thing written is a space (tags aside): more whitespace adds none
+
+    void FlushSpace()
+    {
+      if (m_bPendingSpace)
+      {
+        m_sOut.Append(" ");
+        m_bSpaceWritten = true;
+      }
+      m_bPendingSpace = false;
+    }
+
+    void Text(plStringView sText)
+    {
+      for (auto it = sText.GetIteratorFront(); it.IsValid(); ++it)
+      {
+        const plUInt32 c = it.GetCharacter();
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+        {
+          m_bPendingSpace = !m_bLineStart && !m_bSpaceWritten;
+          continue;
+        }
+
+        FlushSpace();
+        m_bLineStart = false;
+        m_bSpaceWritten = false;
+
+        if (m_bMarkup && c == '<')
+          m_sOut.Append("&lt;");
+        else if (m_bMarkup && c == '>')
+          m_sOut.Append("&gt;");
+        else if (m_bMarkup && c == '&')
+          m_sOut.Append("&amp;");
+        else
+          m_sOut.Append(c);
+      }
+    }
+
+    void LineBreak()
+    {
+      m_sOut.Append("\n");
+      m_bPendingSpace = false;
+      m_bSpaceWritten = false;
+      m_bLineStart = true;
+    }
+
+    void Open(plStringView sTag)
+    {
+      if (sTag.IsEmpty())
+        return;
+      m_bAnyTag = true;
+      if (!m_bMarkup)
+        return;
+      FlushSpace();
+      m_sOut.Append(sTag);
+    }
+
+    void Close(plStringView sTag)
+    {
+      if (m_bMarkup)
+        m_sOut.Append(sTag);
+    }
+  };
+
+  bool BuildInline(const plUiMarkupNode& node, InlineWriter& ref_writer)
+  {
+    // XAML Run and TextBlock keep their text in a Text attribute
+    plStringView sOwnText = node.m_sInlineText.GetView();
+    if (sOwnText.IsEmpty() && node.m_Children.IsEmpty())
+      sOwnText = node.GetAttribute("Text");
+
+    plUInt32 uiConsumed = 0;
+
+    auto appendOwn = [&](plUInt32 uiUntil)
+    {
+      uiUntil = plMath::Min(uiUntil, sOwnText.GetElementCount());
+      if (uiUntil <= uiConsumed)
+        return;
+      ref_writer.Text(plStringView(sOwnText.GetStartPointer() + uiConsumed, sOwnText.GetStartPointer() + uiUntil));
+      uiConsumed = uiUntil;
+    };
+
+    for (const plUiMarkupNode* pChild : node.m_Children)
+    {
+      const InlineKind kind = GetInlineKind(*pChild);
+      if (kind == InlineKind::NotInline)
+        return false;
+
+      appendOwn(pChild->m_uiParentInlineOffset);
+
+      if (kind == InlineKind::LineBreak)
+      {
+        ref_writer.LineBreak();
+        continue;
+      }
+
+      plStringBuilder sOpen;
+      plStringBuilder sClose;
+      switch (kind)
+      {
+        case InlineKind::Bold:
+          sOpen = "<b>";
+          sClose = "</b>";
+          break;
+        case InlineKind::Italic:
+          sOpen = "<i>";
+          sClose = "</i>";
+          break;
+        case InlineKind::Underline:
+          sOpen = "<u>";
+          sClose = "</u>";
+          break;
+        case InlineKind::Strike:
+          sOpen = "<s>";
+          sClose = "</s>";
+          break;
+        case InlineKind::Link:
+        {
+          plStringView sTarget = pChild->GetAttribute("href");
+          if (sTarget.IsEmpty())
+            sTarget = pChild->GetAttribute("NavigateUri");
+          if (sTarget.StartsWith("#"))
+            sTarget.Shrink(1, 0);
+          sOpen.Set("<link=\"", sTarget, "\"><u>");
+          sClose = "</u></link>";
+          break;
+        }
+        default:
+          break;
+      }
+
+      const plStringView sColor = FindInlineColor(*pChild);
+      if (!sColor.IsEmpty())
+      {
+        sOpen.Prepend("<color=", sColor, ">");
+        sClose.Append("</color>");
+      }
+
+      ref_writer.Open(sOpen);
+
+      if (!BuildInline(*pChild, ref_writer))
+        return false;
+
+      ref_writer.Close(sClose);
+    }
+
+    appendOwn(sOwnText.GetElementCount());
+    return true;
+  }
+} // namespace
+
+bool plUiBuildInlineMarkup(const plUiMarkupNode& node, plStringBuilder& out_sText, bool& out_bRich)
+{
+  out_sText.Clear();
+  out_bRich = false;
+  if (node.m_Children.IsEmpty())
+    return false;
+
+  InlineWriter markup{out_sText};
+  if (!BuildInline(node, markup))
+  {
+    out_sText.Clear();
+    return false;
+  }
+
+  if (markup.m_bAnyTag)
+  {
+    out_bRich = true;
+    return true;
+  }
+
+  // nothing needs markup: the same text without escaping
+  out_sText.Clear();
+  InlineWriter plain{out_sText};
+  plain.m_bMarkup = false;
+  BuildInline(node, plain);
+  return true;
 }

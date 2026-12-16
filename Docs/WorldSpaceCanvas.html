@@ -47,6 +47,26 @@
     <li>Set <b>Reach</b> to how close the player must be to use it.</li>
   </ol>
 
+  <h2>Nameplates and markers</h2>
+  <p>
+    A nameplate over a character or a marker on an objective should be readable at any distance and disappear
+    when it is far away.
+  </p>
+  <ul>
+    <li><b>Constant Screen Size</b> keeps the panel the same size on screen wherever the camera is: a canvas pixel
+      covers the same share of the view as on a screen canvas with the same <code>ReferenceHeight</code> (on a
+      1080 px view with Reference Height 1080, one screen pixel).
+      <code>Size</code> and <code>PixelsPerMetre</code> still set the canvas's pixel size; only its size in the world
+      changes with distance.</li>
+    <li><b>Max Distance</b> hides the panel, and stops it taking input, once the camera is farther than this many
+      metres from the canvas object. 0 never hides it.</li>
+    <li><b>Fade Distance</b> fades the panel out over this many metres before Max Distance, instead of popping.</li>
+  </ul>
+  <p>
+    For a nameplate: a Billboard canvas on a child object above the head, Constant Screen Size on, Max Distance 40 m,
+    Fade Distance 5 m, Depth <b>Occluded by the world</b> so walls hide it.
+  </p>
+
   <h2>Depth</h2>
   <p>
     With <code>Depth</code> <b>Occluded by the world</b>, scene geometry in front of the panel hides it, as it would
@@ -65,6 +85,14 @@
     <li>Gamepad and keyboard navigation follow the player's gaze: they act on the panel only while the centre of the
       view points at it within Reach. Looking away clears the focus.</li>
   </ul>
+  <h3>Pointing with a controller or sight</h3>
+  <p>
+    A VR controller, a laser pointer or a gun sight points with its own ray instead of the mouse. Send a
+    <code>plMsgUiPointerRay</code> to the canvas object every frame with the ray's start, direction and whether the
+    trigger is held. While rays arrive, the canvas takes its pointer and button from them, and Reach is measured
+    along the ray from its start. The message answers right away whether the ray hits the panel and at which canvas
+    pixel, to draw a laser to the hit point. Stop sending to give the panel back to the mouse.
+  </p>
   <p>
     <code>GameUi.ShowPointerRay 1</code> draws where the pointer ray hits each world panel, with the UI pixel, the
     element under it and the distance. It is a debug overlay in the game view.
@@ -83,6 +111,12 @@
     <tr><td><code>Reach</code></td><td>4 m</td><td>Farthest distance from the camera at which the panel takes the
       pointer and navigation.</td></tr>
     <tr><td><code>Depth</code></td><td>Occluded by the world</td><td>Occluded by the world, or Always on top.</td></tr>
+    <tr><td><code>ConstantScreenSize</code></td><td>off</td><td>Keeps the panel the same size on screen at any
+      distance.</td></tr>
+    <tr><td><code>MaxDistance</code></td><td>0 m</td><td>Hides the panel, and ignores input, beyond this distance
+      from the camera. 0: never.</td></tr>
+    <tr><td><code>FadeDistance</code></td><td>0 m</td><td>Fades the panel out over this distance before Max
+      Distance.</td></tr>
   </table></div>
   <p>The properties of the other space are hidden.</p>
 

@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Rich Text — PlasmaEngine2 Manual</title>
+<link rel="stylesheet" href="manual.css" />
+</head>
+<body>
+<div class="wrap">
+  <p class="crumbs"><a href="index.html">Manual</a> / <a href="index.html">Game UI</a> / Rich Text</p>
+  <h1>Rich Text</h1>
+
+  <p>
+    A Text element with <code>Rich Text</code> on reads tags in its text: bold and italic words, a coloured name, a
+    larger number, an icon in the line, a clickable link. Tags work in authored text, in translations and in bound
+    text, so a translator can move the emphasis where their language needs it. Without Rich Text a text is drawn
+    exactly as written, tags included.
+  </p>
+
+  <h2>Tags</h2>
+  <div class="tblwrap"><table>
+    <tr><th>Tag</th><th>Effect</th></tr>
+    <tr><td><code>&lt;b&gt;</code> &middot; <code>&lt;i&gt;</code></td><td>Bold and italic. The UI Font's Bold Face
+      and Italic Face draw them; without one, the regular face is thickened or slanted.</td></tr>
+    <tr><td><code>&lt;u&gt;</code> &middot; <code>&lt;s&gt;</code></td><td>Underline and strikethrough.</td></tr>
+    <tr><td><code>&lt;color=#ffcc00&gt;</code></td><td>Text colour: <code>#rgb</code>, <code>#rrggbb</code> or
+      <code>#rrggbbaa</code>.</td></tr>
+    <tr><td><code>&lt;size=24&gt;</code> &middot; <code>&lt;size=150%&gt;</code></td><td>Font size in px at the
+      element's scale, or relative to the surrounding size. Mixed sizes share a baseline.</td></tr>
+    <tr><td><code>&lt;font=...&gt;</code></td><td>Another UI Font for the span.</td></tr>
+    <tr><td><code>&lt;style=...&gt;</code></td><td>A UI Style's text colour, size and font for the span.</td></tr>
+    <tr><td><code>&lt;link=id&gt;</code></td><td>Makes the span clickable. A click reports <code>id</code> (see
+      <a href="#links">Links</a>).</td></tr>
+    <tr><td><code>&lt;img=... w=20 h=20 tint=#fff&gt;</code></td><td>An inline Texture 2D, sitting on the baseline.
+      Without <code>w</code> and <code>h</code> it is as high as the font size and square; with one, the other
+      follows it.</td></tr>
+    <tr><td><code>&lt;br&gt;</code></td><td>A line break.</td></tr>
+    <tr><td><code>&lt;noparse&gt;...&lt;/noparse&gt;</code></td><td>Everything inside is drawn as written.</td></tr>
+  </table></div>
+  <p>
+    Entities: <code>&amp;lt;</code> <code>&amp;gt;</code> <code>&amp;amp;</code> <code>&amp;quot;</code>
+    <code>&amp;nbsp;</code>. Tag names are not case sensitive. Tags nest; a closing tag closes the innermost open
+    tag of its kind.
+  </p>
+
+  <h3>Mistakes</h3>
+  <p>
+    A text with a mistake still draws. An unknown tag such as <code>&lt;bold&gt;</code> is drawn as text, a closing
+    tag that closes nothing is ignored, and a tag left open runs to the end of the text. Each mistake is listed in
+    the <a href="FitAndTextFit.html">Text Fit panel</a> as a markup problem, with the tag and what is wrong, for
+    every language the panel checks.
+  </p>
+
+  <h2 id="links">Links</h2>
+  <p>
+    Pressing and releasing on the same link span clicks it. A click on a link inside a button clicks the link, not
+    the button. The canvas then:
+  </p>
+  <ul>
+    <li>sends a <code>plMsgUiLinkClicked</code> event message with the link id, the Text element's name and its
+      list item index;</li>
+    <li>sends a <code>plMsgUiEvent</code> named <code>link:id</code>, so UI flow transitions and scripts that already
+      listen to UI events can react;</li>
+    <li>records a <code>link:id</code> event for the UI flow.</li>
+  </ul>
+  <p>Links inside an element with a subtree transform (rotation or scale) do not take clicks.</p>
+
+  <h2>Layout</h2>
+  <p>
+    Rich text wraps, aligns, ellipsizes and shrinks to fit like plain text. Wrapping breaks between words across
+    tags. Shrink to Fit scales every size in the text together. Fit to Content and the Text Fit panel measure the
+    rich layout, so a <code>&lt;size=200%&gt;</code> word makes a button wider.
+  </p>
+  <p>
+    Pseudo-localisation accents and lengthens the text between tags and leaves the tags as written, so rich text
+    keeps working in the pseudo language.
+  </p>
+
+  <h2>Importers</h2>
+  <p>
+    HTML and XAML imports turn inline formatting into Rich Text: <code>b</code>/<code>strong</code>,
+    <code>i</code>/<code>em</code>, <code>u</code>, <code>s</code>/<code>del</code>, <code>a href</code> (a link
+    named after the href, without a leading <code>#</code>), <code>br</code> and <code>span</code> with a colour
+    style; and XAML <code>Bold</code>, <code>Italic</code>, <code>Underline</code>, <code>Hyperlink</code>,
+    <code>LineBreak</code>, <code>Run</code> and <code>Span</code> with a <code>Foreground</code>.
+  </p>
+
+  <h2>Property reference</h2>
+  <div class="tblwrap"><table>
+    <tr><th>Property</th><th>Default</th><th>Description</th></tr>
+    <tr><td><code>Rich Text</code></td><td>off</td><td>Reads tags in the text. Off: the text is drawn as
+      written.</td></tr>
+  </table></div>
+
+  <div class="note"><div class="nh">Note</div>
+    A link looks like the text around it and has no hover colour yet. Mark it yourself, for example
+    <code>&lt;link=terms&gt;&lt;u&gt;&lt;color=#4fc3f7&gt;terms&lt;/color&gt;&lt;/u&gt;&lt;/link&gt;</code>; the
+    importers do this for <code>a</code> and <code>Hyperlink</code>.
+  </div>
+
+  <div class="seealso">
+    See also: <a href="LocalisingText.html">Localising UI Text</a> &middot;
+    <a href="FontsAndCharacters.html">Fonts and Characters</a> &middot;
+    <a href="FitAndTextFit.html">Fit to Content and Text Fit</a>
+  </div>
+</div>
+</body>
+</html>

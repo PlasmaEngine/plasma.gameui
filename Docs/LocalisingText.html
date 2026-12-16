@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Localising UI Text — PlasmaEngine2 Manual</title>
+<link rel="stylesheet" href="manual.css" />
+</head>
+<body>
+<div class="wrap">
+  <p class="crumbs"><a href="index.html">Manual</a> / <a href="index.html">Game UI</a> / Localising UI Text</p>
+  <h1>Localising UI Text</h1>
+
+  <p>
+    A Text element with <code>Localized</code> on shows its text as a string table key: the canvas draws the
+    translation for the active language. This page covers what happens when the language or the string tables
+    change at runtime, how to put live values into a translated sentence, and how a language gets its own font.
+  </p>
+
+  <h2>Changing language at runtime</h2>
+  <p>
+    Every canvas redraws its localised texts when the language changes or the string tables are reloaded: there is
+    nothing to call and no document to reload. Fit to Content and Shrink to Fit measure the new text, so buttons
+    resize for a longer language in the same frame.
+  </p>
+  <p>
+    A key without a translation shows the key. With <code>Highlight untranslated</code> on in the translator it is
+    drawn with a leading <code>#</code>, so missing strings stand out in a play test.
+  </p>
+
+  <h2>Arguments</h2>
+  <p>
+    A sentence with a live value, such as "Score: 1250" or "2:05 left", is one translated string with a named
+    placeholder, not the value glued to a translated label. Translators can move the placeholder to where their
+    language needs it.
+  </p>
+  <ol class="steps">
+    <li>Write the text, or its translation, with a placeholder in braces: <code>Score: {score}</code>.</li>
+    <li>Add an entry to the Text's <b>Arguments</b> and set its <b>Name</b> to <code>score</code>.</li>
+    <li>Set <b>Binding</b> to the blackboard entry that holds the value. Empty uses the entry named like the
+      argument.</li>
+    <li>Pick a <b>Format</b>.</li>
+  </ol>
+  <div class="tblwrap"><table>
+    <tr><th>Format</th><th>Value</th><th>Shows</th></tr>
+    <tr><td>Text</td><td>anything</td><td>The value as text.</td></tr>
+    <tr><td>Integer</td><td>1250.4</td><td><code>1250</code> (rounded)</td></tr>
+    <tr><td>Decimal</td><td>3.14159, Decimals 2</td><td><code>3.14</code></td></tr>
+    <tr><td>Percent</td><td>0.75, Decimals 0</td><td><code>75%</code> (the value is a fraction)</td></tr>
+    <tr><td>Time</td><td>125 (seconds)</td><td><code>2:05</code>; from an hour on <code>1:02:05</code></td></tr>
+  </table></div>
+  <p>
+    The text updates when the value changes. A placeholder with no value stays in the text as written, and the
+    <a href="FitAndTextFit.html">Text Fit panel</a> lists it ("argument {score} has no value"). Arguments work in
+    rich text too.
+  </p>
+  <div class="note"><div class="nh">Note</div>
+    Arguments are filled for Text elements of the document. A Text whose whole text comes from a
+    <code>TextBinding</code> shows the bound value as it is.
+  </div>
+
+  <h2>Fonts per language</h2>
+  <p>
+    A UI Font has two ways to handle languages it does not cover:
+  </p>
+  <ul>
+    <li><b>Runtime Fallbacks</b>: other UI Fonts tried in order for characters this font lacks. A Latin font with a
+      Japanese UI Font as runtime fallback draws a mixed sentence with both. The Text Fit panel reports a character
+      only when no font in the chain has it.</li>
+    <li><b>Language Faces</b>: while a language is active, the font is replaced by another one. The language code
+      matches exactly or by its first part, so <code>ja</code> also covers <code>ja-JP</code>.</li>
+  </ul>
+  <p>
+    A runtime fallback is a separate atlas, loaded with the font. For a language the whole game ships in, a Language
+    Face keeps one atlas per language; for names and chat that may contain anything, use runtime fallbacks. See
+    <a href="FontsAndCharacters.html">Fonts and Characters</a> for the baked fallback fonts, which are merged into
+    one atlas instead.
+  </p>
+
+  <h2>Property reference</h2>
+  <div class="tblwrap"><table>
+    <tr><th>Property</th><th>Default</th><th>Description</th></tr>
+    <tr class="grp"><td colspan="3">Text</td></tr>
+    <tr><td><code>Arguments</code></td><td>none</td><td>Named values put into <code>{name}</code>
+      placeholders.</td></tr>
+    <tr><td><code>Name</code></td><td></td><td>The placeholder's name, without braces.</td></tr>
+    <tr><td><code>Binding</code></td><td></td><td>Blackboard entry with the value; empty: the entry named like the
+      argument.</td></tr>
+    <tr><td><code>Format</code></td><td>Text</td><td>Text, Integer, Decimal, Percent or Time.</td></tr>
+    <tr><td><code>Decimals</code></td><td>2</td><td>Decimal and Percent: digits after the point (0 to 6).</td></tr>
+    <tr class="grp"><td colspan="3">UI Font</td></tr>
+    <tr><td><code>Runtime Fallbacks</code></td><td>none</td><td>UI Fonts tried in order for missing
+      characters.</td></tr>
+    <tr><td><code>Language Faces</code></td><td>none</td><td>Language code and the UI Font that replaces this one
+      while the language is active.</td></tr>
+  </table></div>
+
+  <div class="seealso">
+    See also: <a href="RichText.html">Rich Text</a> &middot;
+    <a href="FontsAndCharacters.html">Fonts and Characters</a> &middot;
+    <a href="FitAndTextFit.html">Fit to Content and Text Fit</a>
+  </div>
+</div>
+</body>
+</html>

@@ -60,7 +60,17 @@ public:
   plStringBuilder m_sText;
   plUiMarkupNode* m_pParent = nullptr; ///< non-owning; used by CSS descendant selectors
   plDynamicArray<plUiMarkupNode*> m_Children;
+  plUInt32 m_uiParentTextOffset = 0; ///< bytes of the parent's m_sText before this element
+  plStringBuilder m_sInlineText;       ///< decoded direct text with its whitespace kept, for rebuilding inline content
+  plUInt32 m_uiParentInlineOffset = 0; ///< bytes of the parent's m_sInlineText before this element
 };
+
+/// \brief The text of an element whose content is text with inline elements: <b>/<strong>, <i>/<em>, <u>, <s>,
+/// <span style="color">, <a>, <br> (HTML) or Run, Bold, Italic, Underline, Hyperlink, LineBreak (XAML). Whitespace is
+/// collapsed across the inline elements as a browser does, so "un<b>break</b>able" stays one word. out_bRich is true when
+/// the text is rich-text markup and false when nothing in it needs markup (plain text, line breaks kept). False when the
+/// element has no children or a child is not inline (it stays a separate element).
+bool plUiBuildInlineMarkup(const plUiMarkupNode& node, plStringBuilder& out_sText, bool& out_bRich);
 
 /// \brief Minimal pull parser shared by the HTML and XAML importers.
 ///

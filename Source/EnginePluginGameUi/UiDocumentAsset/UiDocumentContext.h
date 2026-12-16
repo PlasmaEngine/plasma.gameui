@@ -4,6 +4,7 @@
 #include <EditorEngineProcessFramework/EngineProcess/EngineProcessDocumentContext.h>
 #include <EnginePluginGameUi/EnginePluginGameUiDLL.h>
 #include <GameUiPlugin/Components/UiCanvasComponent.h>
+#include <EnginePluginGameUi/UiDocumentAsset/UiInspectionHistory.h>
 #include <GameUiPlugin/Elements/UiTextFit.h>
 
 /// \brief One drag-snap alignment guide line, mirrored from the editor while dragging.
@@ -49,6 +50,19 @@ protected:
   virtual bool UpdateThumbnailViewContext(plEngineProcessViewContext* pThumbnailViewContext) override;
 
 private:
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+  void SetMirror(bool enabled, bool game);
+  void UpdateMirror();
+  void Inspect(plStringView command, const plVariant& value);
+  void SendInspection();
+  plUiInspectionHistory m_History;
+  plUInt64 m_uiSelection = 0;
+  plUInt32 m_uiBounds = 1;
+  plVec2 m_Pick = plVec2::MakeZero();
+  bool m_bMirror = false;
+  bool m_bGame = false;
+  bool m_bPlayActive = false;
+#endif
   /// Runs the Text fit check at the view's size and sends the issues to the editor when they changed.
   void UpdateTextFit(const plUiCanvasComponent& component);
   plVec2 GetPreviewViewportSize() const;

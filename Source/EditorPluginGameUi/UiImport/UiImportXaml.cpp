@@ -2279,7 +2279,20 @@ namespace
       if (sText.IsEmpty() && !node.m_sText.IsEmpty())
         sText = node.m_sText.GetView();
 
-      ApplyStringOrBinding(*pIr, sText, "Text", "TextBinding", ctx, sPath);
+      // inlines (Run, Bold, Italic, Underline, Hyperlink, LineBreak) become one rich text
+      plStringBuilder sMarkup;
+      bool bRich = false;
+      if (eff.Get("Text").IsEmpty() && plUiBuildInlineMarkup(node, sMarkup, bRich))
+      {
+        pIr->Set("Text", plString(sMarkup));
+        if (bRich)
+          pIr->Set("RichText", true);
+      }
+      else
+      {
+        ApplyStringOrBinding(*pIr, sText, "Text", "TextBinding", ctx, sPath);
+      }
+
       ApplyTextVisuals(*pIr, eff, ctx, sPath);
 
       const plStringView sAlign = eff.Get("TextAlignment", eff.Get("HorizontalContentAlignment"));

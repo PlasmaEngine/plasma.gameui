@@ -52,6 +52,24 @@
     characters do not fit fails to transform. Lower the base size, or split rarely used texts into another font.
   </div>
 
+  <h2>Faces and runtime fallbacks</h2>
+  <p>
+    A UI Font can also point at other UI Fonts, which stay separate atlases:
+  </p>
+  <ul>
+    <li><b>Bold Face</b>, <b>Italic Face</b> and <b>Bold Italic Face</b> draw <code>&lt;b&gt;</code> and
+      <code>&lt;i&gt;</code> in <a href="RichText.html">rich text</a>. Without them the regular face is thickened or
+      slanted.</li>
+    <li><b>Runtime Fallbacks</b> are tried in order, while drawing, for characters this font lacks: for player names
+      and chat, where any script can turn up.</li>
+    <li><b>Language Faces</b> replace the font while a language is active (see
+      <a href="LocalisingText.html">Localising UI Text</a>).</li>
+  </ul>
+  <p>
+    Baked fallback fonts give one atlas with consistent metrics and are the better choice for languages the game
+    ships in. Runtime fallbacks keep each atlas small and can be shared between fonts.
+  </p>
+
   <h2>Fixing missing characters</h2>
   <p>
     In the UI Document editor, the Text Fit panel shows "N characters missing from Font" while the previewed
@@ -75,6 +93,12 @@
     <tr><td><code>StringTableCharacters</code></td><td>on</td><td>Bakes every character of the project's string
       tables.</td></tr>
     <tr><td><code>CustomCharacters</code></td><td>empty</td><td>Further characters to bake.</td></tr>
+    <tr><td><code>RuntimeFallbacks</code></td><td>empty</td><td>UI Fonts tried in order, while drawing, for
+      characters this font lacks.</td></tr>
+    <tr><td><code>BoldFace</code> &middot; <code>ItalicFace</code> &middot; <code>BoldItalicFace</code></td>
+      <td>empty</td><td>UI Fonts for bold and italic rich text.</td></tr>
+    <tr><td><code>LanguageFaces</code></td><td>empty</td><td>Language code and the UI Font that replaces this one
+      while that language is active.</td></tr>
   </table></div>
 
   <div class="seealso">

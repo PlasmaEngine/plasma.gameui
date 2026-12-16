@@ -127,7 +127,7 @@ void plUiDocumentAssetDocumentWindow::ParseTextFit(plStringView sPayload)
 {
   m_TextFitIssues.Clear();
 
-  // records "\x1E", fields "\x1F": kind, path, needed, available, shrunk size, font, text, missing characters
+  // records "\x1E", fields "\x1F": kind, path, needed, available, shrunk size, font, text, missing characters, message
   plHybridArray<plStringView, 16> records;
   sPayload.Split(false, records, "\x1E");
 
@@ -166,6 +166,9 @@ void plUiDocumentAssetDocumentWindow::ParseTextFit(plStringView sPayload)
 
     for (auto it = fields[7].GetIteratorFront(); it.IsValid(); ++it)
       issue.m_MissingGlyphs.PushBack(it.GetCharacter());
+
+    if (fields.GetCount() > 8)
+      issue.m_sMessage = fields[8];
   }
 }
 
@@ -212,6 +215,9 @@ plString plUiDocumentAssetDocumentWindow::GetIssueTitle(const TextFitIssue& issu
     case plUiTextFitIssue::Kind::Ellipsized:
       sFormat = plTranslate("GameUi.TextFit.Ellipsized");
       break;
+    case plUiTextFitIssue::Kind::Markup:
+      sFormat = plTranslate("GameUi.TextFit.Markup");
+      break;
     default:
       sFormat = plTranslate("GameUi.TextFit.Shrunk");
       break;
@@ -228,6 +234,9 @@ plString plUiDocumentAssetDocumentWindow::GetIssueDetail(const TextFitIssue& iss
 
   if (issue.m_Kind == plUiTextFitIssue::Kind::Shrunk)
     return plTranslate("GameUi.TextFit.FitsWithShrink");
+
+  if (issue.m_Kind == plUiTextFitIssue::Kind::Markup)
+    return issue.m_sMessage;
 
   plStringBuilder sFormat = plTranslate("GameUi.TextFit.Needs");
   plStringBuilder sDetail;

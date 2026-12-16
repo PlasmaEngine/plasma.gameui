@@ -1,4 +1,5 @@
 #include <EnginePluginGameUi/EnginePluginGameUiPCH.h>
+#include <Core/GameApplication/GameApplicationBase.h>
 
 #include <EnginePluginGameUi/UiDocumentAsset/UiDocumentContext.h>
 #include <EnginePluginGameUi/UiDocumentAsset/UiDocumentViewContext.h>
@@ -22,7 +23,13 @@ plUiDocumentContext::plUiDocumentContext()
 {
 }
 
-plUiDocumentContext::~plUiDocumentContext() = default;
+plUiDocumentContext::~plUiDocumentContext()
+{
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+  if (m_bMirror)
+    plUiInspector::Unwatch(m_hCanvasComponent.GetInternalID().m_Data);
+#endif
+}
 
 void plUiDocumentContext::OnInitialize()
 {
@@ -69,6 +76,25 @@ void plUiDocumentContext::OnInitialize()
 void plUiDocumentContext::UpdateDocumentContext()
 {
   plEngineProcessDocumentContext::UpdateDocumentContext();
+
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+  const auto* app = plGameApplicationBase::GetGameApplicationBaseInstance();
+  const bool play = app && app->GetActiveGameState();
+  if (play != m_bPlayActive)
+  {
+    m_bPlayActive = play;
+    plSimpleDocumentConfigMsgToEditor msg;
+    msg.m_DocumentGuid = GetDocumentGuid();
+    msg.m_sWhatToDo = "UiGameRunning";
+    msg.m_PayloadValue = play;
+    SendProcessMessage(&msg);
+  }
+  if (m_bMirror)
+  {
+    UpdateMirror();
+    return;
+  }
+#endif
 
   // the gizmos every frame, so a frame that renders a view always has them
   for (plEngineProcessViewContext* pView : m_ViewContexts)
@@ -132,7 +158,7 @@ void plUiDocumentContext::UpdateTextFit(const plUiCanvasComponent& component)
 
   component.CollectTextFit(vViewport, m_TextFitIssues);
 
-  // one record per issue: kind, element path, needed, available, shrunk size, font, text, missing characters
+  // one record per issue: kind, element path, needed, available, shrunk size, font, text, missing characters, message
   constexpr char szField[] = "\x1F";
   constexpr char szRecord[] = "\x1E";
 
@@ -159,6 +185,10 @@ void plUiDocumentContext::UpdateTextFit(const plUiCanvasComponent& component)
 
     for (plUInt32 uiCp : issue.m_MissingGlyphs)
       sPayload.Append(uiCp);
+
+    plStringBuilder sMessage = issue.m_sMessage;
+    sMessage.ReplaceAll("\n", " ");
+    sPayload.Append(szField, sMessage);
   }
 
   if (sPayload == m_sLastSentTextFit)
@@ -175,6 +205,16 @@ void plUiDocumentContext::UpdateTextFit(const plUiCanvasComponent& component)
 
 void plUiDocumentContext::HandleMessage(const plEditorEngineDocumentMsg* pMsg)
 {
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+  if (const auto* cmd = plDynamicCast<const plSimpleDocumentConfigMsgToEngine*>(pMsg))
+  {
+    if (cmd->m_sWhatToDo == "UiInspect")
+    {
+      Inspect(cmd->m_sPayload, cmd->m_PayloadValue);
+      return;
+    }
+  }
+#endif
   if (const plDocumentConfigMsgToEngine* pCfgMsg = plDynamicCast<const plDocumentConfigMsgToEngine*>(pMsg))
   {
     if (pCfgMsg->m_sWhatToDo == "UiMockBlackboard")

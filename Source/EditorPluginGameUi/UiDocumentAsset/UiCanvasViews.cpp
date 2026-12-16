@@ -9,12 +9,6 @@
 
 namespace
 {
-  constexpr float s_fPadding = 6.0f;
-  constexpr float s_fGap = 6.0f;
-  constexpr float s_fIconGap = 2.0f;
-  constexpr float s_fDeviceWidth = 196.0f;
-  constexpr float s_fZoomWidth = 112.0f;
-  constexpr const char* s_szLanguagePrefix = "Canvas.language";
 
   const plHashedString s_sRulerDrawing = plMakeHashedString("Ruler.Drawing");
   const plHashedString s_sStatusDrawing = plMakeHashedString("Status.Drawing");
@@ -129,6 +123,8 @@ void plUiCanvasToolBarView::SetLanguage(plArrayPtr<const plString> choices, plIn
 
 void plUiCanvasToolBarView::SetChecked(Control control, bool bChecked)
 {
+  if (control == Control::Interact && m_Checked[static_cast<int>(control)] != bChecked)
+    m_bRebuild = true;
   m_Checked[static_cast<int>(control)] = bChecked;
   WriteToggleState(control);
 }
@@ -149,126 +145,149 @@ void plUiCanvasToolBarView::OnUiUpdate()
     BuildDocument();
 }
 
+void plUiCanvasToolBarView::SetInspection(bool active, bool frozen, plUInt32 bounds, bool game)
+{
+  if (active != m_bInspect || frozen != m_bFrozen || bounds != m_uiBounds || game != m_bGame)
+    m_bRebuild = true;
+  m_bInspect = active;
+  m_bFrozen = frozen;
+  m_uiBounds = bounds;
+  m_bGame = game;
+}
+
 void plUiCanvasToolBarView::BuildDocument()
 {
   using namespace plEditorUi;
-
   m_bRebuild = false;
   m_fBuiltWidth = GetSurface()->GetLogicalSize().x;
   auto& board = GetSurface()->GetBlackboard();
-
-  plUiPanel* pRoot = Panel();
-  pRoot->m_Color = Surface();
-
-  auto* pLine = Panel(pRoot);
-  pLine->m_vAnchorMin.y = 1;
-  pLine->m_vOffsets = plVec4(0, -1, 0, 1);
-  pLine->m_Color = Line();
-
-  const float y = (Height - ControlHeight) * 0.5f;
-  float x = s_fPadding;
-
-  // the labelled dropdowns: Device and Zoom lead with their word, the language with a globe
-  auto addDropdown = [&](Control control, float fWidth, plStringView sLead, plStringView sLeadIcon, const char* szTooltipKey)
-  {
-    const Choices& choices = GetChoices(control);
-    const plStringView sText = (choices.m_iSelected >= 0 && choices.m_iSelected < static_cast<plInt32>(choices.m_Items.GetCount())) ? choices.m_Items[choices.m_iSelected].GetView() : plStringView();
-
-    const plRectFloat rect(x, y, fWidth, ControlHeight);
-    m_DropdownRects[static_cast<int>(control)] = rect;
-    plGameUiEditor::Dropdown(pRoot, rect, ControlName(control), sLead, sLeadIcon, sText, choices.m_bEnabled);
-    SetToolTip(board, ControlName(control), plTranslate(szTooltipKey));
-    x += fWidth + s_fGap;
+  auto* root = Panel();
+  root->m_Color = Surface();
+  const float y = (Height - ControlHeight) / 2;
+  float x = 8;
+  auto tool = [&](plStringView id, plStringView label, float width, plStringView icon = {}, bool on = false) {
+    auto* b = plGameUiEditor::TextButton(root, {x, y, width, ControlHeight}, id, label, icon);
+    if (on)
+    {
+      b->m_Color = Selection();
+      b->m_BorderColor = Accent();
+      static_cast<plUiText*>(b->m_Children[0])->m_Color = Accent();
+    }
+    x += width + 5;
   };
-
-  addDropdown(Control::Device, s_fDeviceWidth, plTranslate("GameUi.Toolbar.DeviceLead"), {}, "GameUi.Toolbar.DevicePresetTooltip");
-  addDropdown(Control::Zoom, s_fZoomWidth, plTranslate("GameUi.Toolbar.ZoomLead"), {}, "GameUi.Toolbar.ZoomTooltip");
-
-  auto addSeparator = [&]()
+  if (m_bInspect)
   {
-    x += 4.0f - s_fIconGap;
-    auto* pSeparator = Panel(pRoot);
-    plGameUiEditor::Place(pSeparator, plRectFloat(x, (Height - 16.0f) * 0.5f, 1.0f, 16.0f));
-    pSeparator->m_Color = Line();
-    x += 1.0f + 4.0f;
-  };
-
-  // the language strip: a dim lead word, then one segment per language and the pseudo-localization
-  if (!m_Language.m_Items.IsEmpty())
-  {
-    const plStringView sLead = plTranslate("GameUi.Toolbar.LanguageLead");
-    const float fLeadWidth = plMath::Ceil(MeasureText(sLead, FontSize - 1));
-    TextAt(pRoot, sLead, plRectFloat(x, y, fLeadWidth + 2.0f, ControlHeight), Dim());
-    x += fLeadWidth + s_fGap;
-
-    const float fStripWidth = plGameUiEditor::SegmentedWidth(m_Language.m_Items);
-    plGameUiEditor::Segmented(pRoot, plRectFloat(x, y, fStripWidth, ControlHeight), s_szLanguagePrefix, m_Language.m_Items, m_Language.m_iSelected);
-
-    for (plUInt32 i = 0; i < m_Language.m_Items.GetCount(); ++i)
-      SetToolTip(board, plGameUiEditor::SegmentName(s_szLanguagePrefix, i), plTranslate("GameUi.Toolbar.LanguageTooltip"));
-
-    x += fStripWidth + s_fGap;
+    tool("Bounds", m_uiBounds == 0 ? "Bounds off" : m_uiBounds == 1 ? "Bounds" : "All bounds", 98, IconPath(Icon::Overlay), m_uiBounds != 0);
+    tool("Below", "Pick below", 98, IconPath(Icon::Layers));
+    if (m_fBuiltWidth > 620)
+      TextAt(root, m_bFrozen ? "FROZEN" : m_bGame ? "LIVE GAME" : "DOCUMENT PREVIEW", {x + 10, y, 190, ControlHeight}, m_bFrozen ? Warning() : Accent());
+    x = plMath::Max(x, m_fBuiltWidth - 239);
+    tool("Back", "Previous", 78);
+    tool("Next", "Next", 53);
+    tool("Freeze", m_bFrozen ? "Go live" : "Freeze", 89, IconPath(Icon::Clock), m_bFrozen);
+    SetDocument(Finish(root));
+    return;
   }
 
-  // a one-off action: every button fits its content
-  addSeparator();
-  {
-    const plStringView sFitAll = plTranslate("GameUi.Toolbar.FitAll");
-    const float fWidth = plGameUiEditor::TextButtonWidth(sFitAll, true);
-    plGameUiEditor::TextButton(pRoot, plRectFloat(x, y, fWidth, ControlHeight), ControlName(Control::FitAll), sFitAll, plGameUiEditor::IconPath("FitContent"));
-    SetToolTip(board, ControlName(Control::FitAll), plTranslate("GameUi.Toolbar.FitAllTooltip"));
-    x += fWidth + s_fGap;
-  }
-  addSeparator();
-
-  auto addToggle = [&](Control control)
-  {
-    const ToggleInfo& info = s_Toggles[static_cast<plUInt32>(control) - s_uiFirstToggle];
-    plGameUiEditor::IconToggle(pRoot, plRectFloat(x, y, ControlHeight, ControlHeight), ControlName(control), plGameUiEditor::IconPath(info.m_szIcon), ToggleBinding(control, true), ToggleBinding(control, false));
-
-    // style pass D6: the label leads the tooltip
-    plStringBuilder sTooltip;
-    sTooltip.SetFormat("{} \xE2\x80\x94 {}", plTranslate(info.m_szLabelKey), plTranslate(info.m_szTooltipKey));
-    SetToolTip(board, ControlName(control), sTooltip);
-
+  auto dropdown = [&](Control control, float width, plStringView icon, const char* tooltip) {
+    const auto& choices = GetChoices(control);
+    const plStringView label = choices.m_iSelected >= 0 && choices.m_iSelected < (plInt32)choices.m_Items.GetCount() ?
+      choices.m_Items[choices.m_iSelected].GetView() : plStringView("Source");
+    auto& rect = m_DropdownRects[static_cast<int>(control)];
+    rect = plRectFloat(x, y, width, ControlHeight);
+    plGameUiEditor::Dropdown(root, rect, ControlName(control), {}, icon, label, choices.m_bEnabled);
+    SetToolTip(board, ControlName(control), plTranslate(tooltip));
+    x += width + 6;
+  };
+  auto toggle = [&](Control control) {
+    const auto& info = s_Toggles[static_cast<plUInt32>(control) - s_uiFirstToggle];
+    plGameUiEditor::IconToggle(root, {x, y, ControlHeight, ControlHeight}, ControlName(control),
+      plGameUiEditor::IconPath(info.m_szIcon), ToggleBinding(control, true), ToggleBinding(control, false));
+    SetToolTip(board, ControlName(control), plTranslate(info.m_szTooltipKey));
     WriteToggleState(control);
-    x += ControlHeight + s_fIconGap;
+    x += ControlHeight + 4;
   };
 
-  addToggle(Control::HighlightUntranslated);
-  addSeparator();
-  addToggle(Control::SelectMode);
-  addToggle(Control::AnchorsMode);
-  addSeparator();
-  addToggle(Control::Interact);
-  addToggle(Control::Snap);
-  addToggle(Control::SafeArea);
-  addToggle(Control::NavGraph);
-  addToggle(Control::Checker);
-
-  SetDocument(Finish(pRoot));
-}
-
-bool plUiCanvasToolBarView::HandleLanguageClick(plStringView sIdentifier)
-{
-  for (plUInt32 i = 0; i < m_Language.m_Items.GetCount(); ++i)
+  dropdown(Control::Device, m_fBuiltWidth > 530 ? 188 : 134, IconPath(Icon::Device), "GameUi.Toolbar.DevicePresetTooltip");
+  m_fViewX = x;
+  tool("ViewOptions", "View", 65, IconPath(Icon::List));
+  if (m_fBuiltWidth > 585)
+    tool("Rotate", "Rotate", 70);
+  tool("Test", "Test UI", 89, plGameUiEditor::IconPath("Hand"), true);
+  if (m_fBuiltWidth > 990)
   {
-    if (sIdentifier != plGameUiEditor::SegmentName(s_szLanguagePrefix, i).GetView())
-      continue;
-
-    // clicking the selected language again shows the authored texts
-    const plInt32 iChoice = static_cast<plInt32>(i) == m_Language.m_iSelected ? -1 : static_cast<plInt32>(i);
-    if (m_OnChanged.IsValid())
-      m_OnChanged(Control::Language, iChoice);
-    return true;
+    x += 10;
+    dropdown(Control::Language, 135, plGameUiEditor::IconPath("Globe"), "GameUi.Toolbar.LanguageTooltip");
   }
-
-  return false;
+  if (m_fBuiltWidth > 720)
+  {
+    x = m_fBuiltWidth - 322;
+    toggle(Control::SelectMode);
+    toggle(Control::AnchorsMode);
+    x += 12;
+    toggle(Control::Snap);
+    toggle(Control::SafeArea);
+  }
+  x = plMath::Max(x, m_fBuiltWidth - 179);
+  if (m_fBuiltWidth > 530)
+    tool("Out", "-", 26);
+  dropdown(Control::Zoom, 76, {}, "GameUi.Toolbar.ZoomTooltip");
+  if (m_fBuiltWidth > 530)
+  {
+    tool("In", "+", 26);
+    tool("Fit", "Fit", 30);
+  }
+  SetDocument(Finish(root));
 }
 
 void plUiCanvasToolBarView::OnUiEvent(const plMsgUiEvent& event)
 {
-  if (HandleLanguageClick(event.m_sIdentifier.GetView()))
+  const auto action = event.m_sIdentifier.GetView();
+  if (action == "ViewOptions")
+  {
+    plEditorUiMenu menu;
+    auto check = [&](Control c, plStringView text) {
+      const auto i = static_cast<plUInt32>(c);
+      auto& item = menu.AddAction(text, i);
+      item.m_bCheckable = true;
+      item.m_bChecked = m_Checked[i];
+    };
+    for (plUInt32 i = s_uiFirstToggle; i < static_cast<plUInt32>(Control::Count); ++i)
+      if (static_cast<Control>(i) != Control::Interact)
+        check(static_cast<Control>(i), plTranslate(s_Toggles[i - s_uiFirstToggle].m_szLabelKey));
+    menu.AddAction("Fit all buttons", static_cast<plUInt32>(Control::FitAll));
+    menu.AddAction("Rotate device", 98);
+    menu.AddAction("Source language", 99);
+    for (plUInt32 i = 0; i < m_Language.m_Items.GetCount(); ++i)
+      menu.AddAction(m_Language.m_Items[i], 100 + i);
+    plEditorUiMenuView::Show(*GetSurface(), plVec2(m_fViewX, Height), menu, [this](plUInt32 i) {
+      if (m_bInspect || !m_OnChanged.IsValid())
+        return;
+      if (i == 98 && m_OnAction.IsValid())
+        m_OnAction("Rotate");
+      else if (i >= 99)
+        m_OnChanged(Control::Language, static_cast<plInt32>(i) - 100);
+      else if (i < static_cast<plUInt32>(Control::Count))
+      {
+        const auto c = static_cast<Control>(i);
+        m_OnChanged(c, c == Control::SelectMode || c == Control::AnchorsMode || !m_Checked[i] ? 1 : 0);
+      }
+    });
+    return;
+  }
+  if (action == "Fit")
+  {
+    if (!m_bInspect && m_OnChanged.IsValid())
+      m_OnChanged(Control::Zoom, 0);
+    return;
+  }
+  if (!action.StartsWith("Canvas."))
+  {
+    if (m_OnAction.IsValid())
+      m_OnAction(action);
+    return;
+  }
+  if (m_bInspect)
     return;
 
   for (plUInt32 i = 0; i < static_cast<plUInt32>(Control::Count); ++i)
@@ -324,7 +343,7 @@ void plUiCanvasToolBarView::OpenMenu(Control control)
   plEditorUiMenuView::Show(*GetSurface(), plVec2(rect.x, rect.y + rect.height), menu, [this, control](plUInt32 uiChoice)
     {
       if (m_OnChanged.IsValid())
-        m_OnChanged(control, static_cast<plInt32>(uiChoice)); });
+        m_OnChanged(control, control == Control::Language && static_cast<plInt32>(uiChoice) == m_Language.m_iSelected ? -1 : static_cast<plInt32>(uiChoice)); });
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -465,6 +484,26 @@ void plUiRulerView::Draw()
 plUiCanvasStatusRow::plUiCanvasStatusRow()
   : plEditorUiContent("GameUi.CanvasStatus")
 {
+  if (IsReady())
+    GetSurface()->m_PointerEvents.AddEventHandler([this](const plEditorUiPointerEvent& e) {
+      if (e.m_Type != plEditorUiPointerEvent::Type::Press || e.m_Button != plEditorUiPointerEvent::Button::Left || !m_OnAncestor.IsValid())
+        return;
+      for (plUInt32 i = 0; i < m_PathHits.GetCount(); ++i)
+        if (m_PathHits[i].width > 0 && m_PathHits[i].Contains(e.m_vPosition))
+        {
+          m_OnAncestor(i);
+          return;
+        }
+    }, m_PathSubscription);
+}
+
+void plUiCanvasStatusRow::SetPath(plArrayPtr<const plString> labels)
+{
+  if (m_Path.GetArrayPtr() == labels)
+    return;
+  m_Path = labels;
+  m_PathHits.Clear();
+  m_bDirty = true;
 }
 
 float plUiCanvasStatusRow::GetHeight()
@@ -590,6 +629,48 @@ void plUiCanvasStatusRow::Draw()
   }
 
   const float fLeftLimit = fLeft + 16.0f;
+  m_PathHits.Clear();
+  // Prioritise the current widget and work back towards the root on narrow canvases.
+  if (!m_Path.IsEmpty())
+  {
+    m_PathHits.SetCount(m_Path.GetCount(), plRectFloat(0, 0, 0, 0));
+    float available = (fRight - fLeftLimit) * 0.6f;
+    plUInt32 start = m_Path.GetCount();
+    while (start > 0)
+    {
+      available -= MeasureText(m_Path[start - 1], FontSize - 1) + 18;
+      if (available < 0 && start < m_Path.GetCount())
+        break;
+      --start;
+    }
+    float x = fLeftLimit;
+    for (plUInt32 i = start; i < m_Path.GetCount(); ++i)
+    {
+      const float w = MeasureText(m_Path[i], FontSize - 1) + 4;
+      if (x + w > fRight)
+        break;
+      const bool last = i + 1 == m_Path.GetCount();
+      m_PathHits[i] = plRectFloat(x, 0, w, vSize.y);
+      writer.Text(m_PathHits[i], m_Path[i], last ? Accent() : Foreground(), FontSize - 1);
+      x += w;
+      if (!last)
+        writer.Text(plRectFloat(x, 0, 14, vSize.y), " / ", Dim(), FontSize - 1);
+      x += 14;
+    }
+    if (m_sMessage.IsEmpty() && !m_sSize.IsEmpty())
+    {
+      const Segment rect[] = {{m_sPosition, true}, {"    "}, {m_sSize, true}};
+      if (x + MeasureSegment(rect[0]) + MeasureSegment(rect[1]) + MeasureSegment(rect[2]) < fRight)
+        DrawSegmentsRightAligned(writer, rect, fRight, vSize.y, Dim(), Muted());
+    }
+    else if (x + MeasureText(m_sMessage, FontSize - 1) < fRight)
+    {
+      const Segment message[] = {{m_sMessage}};
+      DrawSegmentsRightAligned(writer, message, fRight, vSize.y, Dim(), Muted());
+    }
+    plUiPublishDrawList(GetSurface()->GetBlackboard(), s_sStatusDrawing, writer);
+    return;
+  }
   if (!m_sMessage.IsEmpty())
   {
     const Segment segments[] = {{m_sMessage}};
