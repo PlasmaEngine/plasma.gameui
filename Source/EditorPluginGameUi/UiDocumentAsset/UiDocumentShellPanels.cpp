@@ -104,11 +104,11 @@ namespace
     panels.DockPanel("SizeFit", "Properties", plEditorUiDockSide::Top, 0.22f); // between the rect transform and the properties
     panels.DockPanel("TextFit", "Properties", plEditorUiDockSide::Bottom, 0.3f);
     panels.DockPanel("Style", "Properties", plEditorUiDockSide::Tab);
-    panels.DockPanel("Bindings", "View", plEditorUiDockSide::Bottom, 0.3f);
-    panels.DockPanel("States", "Bindings", plEditorUiDockSide::Tab);
-    panels.DockPanel("Animations", "Bindings", plEditorUiDockSide::Tab);
+    panels.DockPanel("Animations", "View", plEditorUiDockSide::Bottom, 0.3f);
+    panels.DockPanel("Bindings", "Animations", plEditorUiDockSide::Tab);
+    panels.DockPanel("States", "Animations", plEditorUiDockSide::Tab);
     panels.SetCurrentPanel("Properties");
-    panels.SetCurrentPanel("Bindings");
+    panels.SetCurrentPanel("Animations");
   }
 
   plEngineAssetPanelsProvider s_UiDocumentPanelsProvider(plGetStaticRTTI<plUiDocumentAssetDocument>(), &AddUiDocumentPanels);
