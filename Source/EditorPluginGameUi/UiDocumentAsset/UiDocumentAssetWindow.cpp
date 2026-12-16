@@ -2,6 +2,7 @@
 
 #include <EditorFramework/Assets/AssetCurator.h>
 #include <EditorFramework/DocumentWindow/EngineViewWidget.h>
+#include <EditorFramework/EngineShell/DocumentFrame.h>
 #include <EditorFramework/EditorApp/EditorApp.h>
 #include <EditorFramework/EngineShell/DocumentFrame.h>
 #include <EditorFramework/EngineShell/EngineShell.h>
@@ -15,6 +16,7 @@
 #include <EditorPluginGameUi/UiDocumentAsset/UiHierarchyView.h>
 #include <EditorPluginGameUi/UiDocumentAsset/UiPaletteView.h>
 #include <EditorPluginGameUi/UiDocumentAsset/UiStatesView.h>
+#include <EditorPluginGameUi/UiDocumentAsset/UiStudioPanel.h>
 #include <EditorUi/Widgets.h>
 #include <Foundation/IO/FileSystem/FileReader.h>
 #include <Foundation/IO/OSFile.h>
@@ -73,6 +75,10 @@ namespace
     {"3840 x 2160", 3840, 2160},
     {"1280 x 800 (Deck)", 1280, 800},
     {"1080 x 2340 (Phone)", 1080, 2340},
+    {"Desktop  1280 x 720", 1280, 720},
+    {"Tablet  1024 x 768", 1024, 768},
+    {"Phone  390 x 844", 390, 844},
+    {"Wide  1680 x 720", 1680, 720},
   };
 
   /// The canvas toolbar's zoom presets; 0 fits the device into the view.
@@ -92,6 +98,8 @@ plUiDocumentAssetDocumentWindow::plUiDocumentAssetDocumentWindow(plAssetDocument
   CreateCanvasChrome();
 
   CollectLanguages();
+  m_iDevicePreset = 1;
+  m_vDeviceResolution.Set(s_DevicePresets[m_iDevicePreset].m_uiWidth, s_DevicePresets[m_iDevicePreset].m_uiHeight);
   UpdateLayoutContext();
   CreateCanvasToolBar();
 
@@ -125,6 +133,8 @@ plUiDocumentAssetDocumentWindow::plUiDocumentAssetDocumentWindow(plAssetDocument
 
 plUiDocumentAssetDocumentWindow::~plUiDocumentAssetDocumentWindow()
 {
+  if (m_bInspect)
+    GetDocument()->SetReadOnly(m_bWasReadOnly);
   m_pAssetDoc->GetObjectManager()->m_PropertyEvents.RemoveEventHandler(plMakeDelegate(&plUiDocumentAssetDocumentWindow::PropertyEventHandler, this));
   m_pAssetDoc->GetObjectManager()->m_StructureEvents.RemoveEventHandler(plMakeDelegate(&plUiDocumentAssetDocumentWindow::StructureEventHandler, this));
   m_pAssetDoc->GetSelectionManager()->m_Events.RemoveEventHandler(plMakeDelegate(&plUiDocumentAssetDocumentWindow::SelectionEventHandler, this));
@@ -147,7 +157,7 @@ void plUiDocumentAssetDocumentWindow::CreateCanvasView()
 
   auto* pCanvasView = new plUiCanvasViewWidget(this, &m_ViewConfig);
   pCanvasView->m_OnPaletteDrop = [this](const plRTTI* pType, const plVec2I32& viewPos)
-  { AddElementAt(pType, viewPos); };
+  { if (!m_bInspect) AddElementAt(pType, viewPos); };
 
   m_pViewWidget = pCanvasView;
   AddViewWidget(m_pViewWidget);
@@ -184,6 +194,18 @@ void plUiDocumentAssetDocumentWindow::CreateCanvasChrome()
   };
 
   m_pCanvasStatusRow = PL_DEFAULT_NEW(plUiCanvasStatusRow);
+  m_pCanvasStatusRow->m_OnAncestor = [this](plUInt32 index) {
+    if (m_bInspect)
+    {
+      if (index < m_RuntimePath.GetCount())
+        Inspect("Select", m_RuntimePath[index]);
+      return;
+    }
+    HitResult hit;
+    if (GetSelectedElementRect(hit) && index < hit.m_Path.GetCount())
+      if (const auto* obj = GetElementDocObject(hit.m_Path.GetArrayPtr().GetSubArray(0, index + 1)))
+        GetDocument()->GetSelectionManager()->SetSelection(obj);
+  };
 }
 
 void plUiDocumentAssetDocumentWindow::InternalRedraw()
@@ -254,6 +276,7 @@ void plUiDocumentAssetDocumentWindow::RestoreResource()
 
 void plUiDocumentAssetDocumentWindow::PropertyEventHandler(const plDocumentObjectPropertyEvent& e)
 {
+  ++m_uiStudioRevision;
   UpdatePreview();
   RebuildHierarchy(); // names / title-relevant properties may have changed
   UpdateSelectionUi();
@@ -264,6 +287,7 @@ void plUiDocumentAssetDocumentWindow::PropertyEventHandler(const plDocumentObjec
 
 void plUiDocumentAssetDocumentWindow::StructureEventHandler(const plDocumentObjectStructureEvent& e)
 {
+  ++m_uiStudioRevision;
   switch (e.m_EventType)
   {
     case plDocumentObjectStructureEvent::Type::AfterObjectAdded:
@@ -284,6 +308,7 @@ void plUiDocumentAssetDocumentWindow::StructureEventHandler(const plDocumentObje
 
 void plUiDocumentAssetDocumentWindow::SelectionEventHandler(const plSelectionManagerEvent& e)
 {
+  ++m_uiStudioRevision;
   SendSelectionToEngine();
   SyncHierarchySelection();
   UpdateSelectionUi();
@@ -411,6 +436,13 @@ void plUiDocumentAssetDocumentWindow::GetCanvasTransform(float& out_fScale, plVe
 {
   const float fDpr = m_pViewWidget->GetViewportPixelRatio();
   const plVec2 vViewportSize = m_pViewWidget->GetViewportSize() * fDpr;
+  if (m_bInspect && m_RuntimeSize.x > 0 && m_RuntimeSize.y > 0)
+  {
+    out_vCanvasSize = m_RuntimeSize;
+    out_fScale = plMath::Min(vViewportSize.x / m_RuntimeSize.x, vViewportSize.y / m_RuntimeSize.y);
+    out_vOffset = (vViewportSize - m_RuntimeSize * out_fScale) * 0.5f;
+    return;
+  }
 
   // mirrors plUiCanvasComponent::ComputeCanvasTransform for the preview component's settings
   if (m_vDeviceResolution.x > 0 && m_vDeviceResolution.y > 0)
@@ -553,6 +585,37 @@ void plUiDocumentAssetDocumentWindow::OnViewInput(const plEditorInputEvent& e)
 {
   using InputType = plEditorInputEvent::Type;
 
+  if (e.m_Type == InputType::KeyPress && !e.HasModifier(plEditorInputEvent::Control) && !e.HasModifier(plEditorInputEvent::Alt))
+  {
+    using Key = plEditorPlatformKey;
+    if (m_bInspect && (e.m_Key == Key::Left || e.m_Key == Key::Right))
+    {
+      Inspect(e.m_Key == Key::Left ? "Back" : "Next");
+      return;
+    }
+    if (!m_bInspect && !m_bInteractMode && m_DragMode == DragMode::None)
+    {
+      const float step = e.HasModifier(plEditorInputEvent::Shift) ? 8.0f : 1.0f;
+      switch (e.m_Key)
+      {
+        case Key::Left: Nudge(-step, 0); return;
+        case Key::Right: Nudge(step, 0); return;
+        case Key::Up: Nudge(0, -step); return;
+        case Key::Down: Nudge(0, step); return;
+        default: break;
+      }
+      if (!e.m_bAutoRepeat)
+      {
+        if (e.IsLetter('A')) return StudioAction("Palette");
+        if (e.IsLetter('B')) return StudioAction("Bindings");
+        if (e.IsLetter('T')) return StudioAction("Test");
+#if PL_ENABLED(PL_COMPILE_FOR_DEVELOPMENT)
+        if (e.IsLetter('P')) return StudioAction("Play");
+#endif
+      }
+    }
+  }
+
   CanvasInput input;
   input.m_Position = e.GetPosition();
   input.m_bLeftHeld = e.IsHeld(plEditorInputEvent::LeftButton);
@@ -602,6 +665,20 @@ bool plUiDocumentAssetDocumentWindow::HandleCanvasInput(const CanvasInput& input
   using Type = CanvasInput::Type;
   using Key = plEditorPlatformKey;
 
+  if (m_bInspect)
+  {
+    if (input.m_Type == Type::Press && input.m_uiButton == plEditorInputEvent::LeftButton)
+    {
+      const float dpr = m_pViewWidget->GetViewportPixelRatio();
+      Inspect("Pick", plVec2(input.m_Position.x * dpr, input.m_Position.y * dpr));
+    }
+    else if (input.m_Type == Type::Key && input.m_Key == Key::Escape)
+      SetInspection(false);
+    else if (input.m_Type == Type::Key && input.m_uiCharacter == ' ')
+      Inspect("Freeze");
+    return true;
+  }
+
   // right- or middle-mouse panning
   if (input.m_Type == Type::Press && (input.m_uiButton == plEditorInputEvent::RightButton || input.m_uiButton == plEditorInputEvent::MiddleButton) && !m_bPanning)
   {
@@ -628,8 +705,8 @@ bool plUiDocumentAssetDocumentWindow::HandleCanvasInput(const CanvasInput& input
     return true;
   }
 
-  // Delete removes the selected elements (works in both edit and interact mode)
-  if (input.m_Type == Type::Key && input.m_Key == Key::Delete)
+  // Typing into a test control must never delete a widget.
+  if (!m_bInteractMode && input.m_Type == Type::Key && input.m_Key == Key::Delete)
   {
     RemoveSelectedElements();
     return true;
@@ -802,6 +879,23 @@ namespace
     return plDynamicCast<const plUiStackPanel*>(pElement) != nullptr || plDynamicCast<const plUiGridPanel*>(pElement) != nullptr;
   }
 } // namespace
+
+void plUiDocumentAssetDocumentWindow::Nudge(float dx, float dy)
+{
+  HitResult hit;
+  if (GetDocument()->IsReadOnly() || !GetSelectedElementRect(hit) || hit.m_pElement->m_bEditorLocked ||
+      IsContainerParent(m_pAssetDoc->GetProperties(), hit.m_Path))
+    return;
+  const auto& n = *hit.m_pElement;
+  plVec4 offsets = n.m_vOffsets;
+  offsets.x += dx;
+  offsets.y += dy;
+  if (n.m_vAnchorMin.x != n.m_vAnchorMax.x)
+    offsets.z += dx;
+  if (n.m_vAnchorMin.y != n.m_vAnchorMax.y)
+    offsets.w += dy;
+  ApplyOffsets(offsets);
+}
 
 bool plUiDocumentAssetDocumentWindow::IsAnchorsMode() const
 {
@@ -1376,7 +1470,10 @@ void plUiDocumentAssetDocumentWindow::CreatePalettePanel()
 {
   m_pPaletteView = AddPanel<plUiPaletteView>({"Palette", plTranslate("GameUi.Panel.Palette")});
   m_pPaletteView->m_OnAdd = [this](const plRTTI* pType)
-  { AddElement(pType); };
+  {
+    if (!m_bInspect)
+      AddElement(pType);
+  };
 }
 
 void plUiDocumentAssetDocumentWindow::CreateHierarchyPanel()
@@ -1386,6 +1483,13 @@ void plUiDocumentAssetDocumentWindow::CreateHierarchyPanel()
   { SelectElements(elements); };
   m_pHierarchyView->m_OnToggle = [this](const plUuid& guid, bool bLock)
   { ToggleElementFlag(GetDocument()->GetObjectManager()->GetObject(guid), bLock); };
+  m_pHierarchyView->m_OnBinding = [this](const plUuid& guid) {
+    if (!m_bInspect)
+    {
+      OnBindingRowActivated(guid);
+      StudioAction("Bindings");
+    }
+  };
   m_pHierarchyView->m_OnDelete = [this]()
   { RemoveSelectedElements(); };
   m_pHierarchyView->m_OnAdd = [this](const plRTTI* pType)
@@ -1420,6 +1524,8 @@ void plUiDocumentAssetDocumentWindow::RebuildHierarchy()
 
 void plUiDocumentAssetDocumentWindow::SelectElements(plArrayPtr<const plUuid> elements)
 {
+  if (m_bInspect)
+    return;
   m_bIgnoreHierarchySelection = true;
 
   plDeque<const plDocumentObject*> newSelection;
@@ -1536,11 +1642,14 @@ void plUiDocumentAssetDocumentWindow::AddElementAt(const plRTTI* pType, const pl
   if (const plDocumentObject* pNewObj = GetDocument()->GetObjectManager()->GetObject(newGuid))
   {
     GetDocument()->GetSelectionManager()->SetSelection(pNewObj);
+    StudioAction("Hierarchy");
   }
 }
 
 void plUiDocumentAssetDocumentWindow::AddElement(const plRTTI* pType)
 {
+  if (m_bInspect)
+    return;
   // add as child of the single selected element, or at the document root
   const plDocumentObject* pParent = GetPropertiesObject();
 
@@ -1570,6 +1679,7 @@ void plUiDocumentAssetDocumentWindow::AddElement(const plRTTI* pType)
   if (const plDocumentObject* pNewObj = GetDocument()->GetObjectManager()->GetObject(newGuid))
   {
     GetDocument()->GetSelectionManager()->SetSelection(pNewObj);
+    StudioAction("Hierarchy");
   }
 }
 
@@ -1621,7 +1731,8 @@ void plUiDocumentAssetDocumentWindow::CreateCanvasToolBar()
   // its own row under the document tool bar
   m_pCanvasToolBarView = AddRow<plUiCanvasToolBarView>({"GameUi.CanvasToolBar", "Canvas"}, plUiCanvasToolBarView::Height);
   m_pCanvasToolBarView->m_OnChanged = [this](plUiCanvasToolBarView::Control control, plInt32 iValue)
-  { OnCanvasToolBarChanged(control, iValue); };
+  { if (!m_bInspect) OnCanvasToolBarChanged(control, iValue); };
+  m_pCanvasToolBarView->m_OnAction = [this](plStringView action) { StudioAction(action); };
 
   SyncCanvasToolBar();
 }
@@ -1891,6 +2002,7 @@ void plUiDocumentAssetDocumentWindow::SetInteractMode(bool bEnabled)
     return;
 
   m_bInteractMode = bEnabled;
+  SyncWorkspaceMode();
   m_bLastInteractButtonDown = false;
 
   if (bEnabled)
@@ -2133,7 +2245,11 @@ void plUiDocumentAssetDocumentWindow::OnAddBindingRequested()
   CollectElementList(elements);
 
   if (elements.IsEmpty())
+  {
+    SetCanvasStatusMessage("Insert a widget before adding a binding");
+    StudioAction("Palette");
     return;
+  }
 
   // seed from the current selection if it is an element
   plUuid preselectGuid;
@@ -2166,6 +2282,13 @@ void plUiDocumentAssetDocumentWindow::OnAddBindingRequested()
   for (const auto& entry : m_TemplateEntries)
     templateEntries.PushBack(entry.m_sName);
 
+  // Include keys created in this document even when it has no blackboard template.
+  plDynamicArray<plUiBindingsPanelBase::MockEntry> mock;
+  m_pBindingsPanel->GetMockEntries(mock);
+  for (const auto& entry : mock)
+    if (!entry.m_sName.IsEmpty() && !templateEntries.Contains(entry.m_sName))
+      templateEntries.PushBack(entry.m_sName);
+
   plUiAddBindingDialog dlg(dialogElements, iPreselect, templateEntries);
   if (dlg.Exec() != plEngineDialog::Accepted)
     return;
@@ -2191,6 +2314,10 @@ void plUiDocumentAssetDocumentWindow::OnAddBindingRequested()
     return;
   }
   pAccessor->FinishTransaction();
+  UpdateBindingsList();
+  plStringBuilder message;
+  message.SetFormat("Bound {} to {}. Edit the preview value in Blackboard.", elements[iElement].m_sLabel, sEntry);
+  SetCanvasStatusMessage(message);
 }
 
 void plUiDocumentAssetDocumentWindow::OnRemoveBindingRequested(const plUuid& elementGuid, plStringView sBindingProperty)
@@ -2679,15 +2806,10 @@ void plUiDocumentAssetDocumentWindow::OnClipActivated(const plUuid& clipGuid)
 {
   if (const plDocumentObject* pObj = GetDocument()->GetObjectManager()->GetObject(clipGuid))
   {
-    // Clip settings are edited in Properties, which may be closed or behind the Style tab.
-    if (auto* pShell = plEditorUiEngineShell::GetSingleton())
-    {
-      if (auto* pFrame = pShell->FindFrame(GetDocument()))
-      {
-        pFrame->GetPanels().OpenPanel("Properties");
-        pFrame->GetPanels().SetCurrentPanel("Properties");
-      }
-    }
+    // The property grid can be hidden behind a different inspector tab.
+    m_sInspectorTab = "Design";
+    ShowTool("Properties");
+    ++m_uiStudioRevision;
     GetDocument()->GetSelectionManager()->SetSelection(pObj);
   }
 }
@@ -3186,6 +3308,43 @@ void plUiDocumentAssetDocumentWindow::ProcessMessageEventHandler(const plEditorE
 {
   if (auto pConfigMsg = plDynamicCast<const plSimpleDocumentConfigMsgToEditor*>(pMsg))
   {
+    if (pConfigMsg->m_sWhatToDo == "UiGameRunning")
+    {
+      m_bGameRunning = pConfigMsg->m_PayloadValue.Get<bool>();
+      if (m_bGameRunning && m_bInspect)
+        Inspect("Play"); // switch a document-only capture to the running game
+      else if (m_pFrame)
+        SetInspection(m_bGameRunning);
+      return;
+    }
+    if (pConfigMsg->m_sWhatToDo == "UiInspection")
+    {
+      const auto& frame = pConfigMsg->m_PayloadValue;
+      if (m_bInspect && frame.IsA<plVariantDictionary>())
+      {
+        m_pCanvasToolBarView->SetInspection(true, frame["Frozen"].Get<bool>(), frame["Bounds"].Get<plUInt32>(), frame["Game"].Get<bool>());
+        for (auto* panel : m_InspectionPanels)
+          if (panel)
+            panel->SetFrame(frame);
+        m_RuntimePath.Clear();
+        const auto size = frame["Viewport"];
+        m_RuntimeSize = size.IsA<plVec2>() ? size.Get<plVec2>() : plVec2::MakeZero();
+        plDynamicArray<plString> labels;
+        const auto path = frame["Path"];
+        if (path.IsA<plVariantArray>())
+        {
+          const auto& fields = path.Get<plVariantArray>();
+          for (plUInt32 i = 0; i + 1 < fields.GetCount(); i += 2)
+          {
+            m_RuntimePath.PushBack(fields[i].Get<plUInt64>());
+            labels.PushBack(fields[i + 1].Get<plString>());
+          }
+        }
+        m_pCanvasStatusRow->SetPath(labels);
+        SetCanvasStatusMessage(pConfigMsg->m_sPayload);
+      }
+      return;
+    }
     if (pConfigMsg->m_sWhatToDo == "UiMockChanged")
     {
       // an interact-mode click wrote the preview blackboard: reflect it in the mock table
@@ -3233,6 +3392,8 @@ void plUiDocumentAssetDocumentWindow::ProcessMessageEventHandler(const plEditorE
 
 void plUiDocumentAssetDocumentWindow::SendMockBlackboardToEngine()
 {
+  if (m_bInspect)
+    return;
   if (m_pBindingsPanel == nullptr || plEditorEngineProcessConnection::GetSingleton()->IsProcessCrashed())
     return;
 
@@ -3419,7 +3580,11 @@ void plUiDocumentAssetDocumentWindow::EngineProcessEventHandler(const plEditorEn
   if (e.m_Type == plEditorEngineProcessConnection::Event::Type::ProcessCrashed)
   {
     m_Timers.Start(plTime::MakeZero(), [this]()
-      { SetEngineConnectedIndicator(false); });
+      {
+        m_bGameRunning = false;
+        SetInspection(false);
+        SetEngineConnectedIndicator(false);
+      });
   }
 
   if (e.m_Type == plEditorEngineProcessConnection::Event::Type::ProcessRestarted)
@@ -3785,6 +3950,8 @@ void plUiDocumentAssetDocumentWindow::ApplyOffsets(const plVec4& vOffsets)
 
 void plUiDocumentAssetDocumentWindow::UpdateSelectionUi()
 {
+  if (m_bInspect)
+    return;
   HitResult selected;
   const bool bHasElement = GetSelectedElementRect(selected);
 
@@ -3805,8 +3972,16 @@ void plUiDocumentAssetDocumentWindow::UpdateSelectionUi()
     m_pRectTransformView->SetState(state);
   }
 
+  plDynamicArray<plString> labels;
   if (bHasElement)
   {
+    const auto* children = &m_pAssetDoc->GetProperties()->m_Children;
+    for (plUInt32 i : selected.m_Path)
+    {
+      const auto* element = (*children)[i];
+      labels.PushBack(element->m_sName.IsEmpty() ? plStringView(plTranslate(element->GetDynamicRTTI()->GetTypeName())) : element->m_sName.GetSubString(0, 28));
+      children = &element->m_Children;
+    }
     plStringBuilder sName = selected.m_pElement->m_sName;
     if (sName.IsEmpty())
       sName = "<unnamed>";
@@ -3821,6 +3996,7 @@ void plUiDocumentAssetDocumentWindow::UpdateSelectionUi()
   {
     m_pCanvasStatusRow->SetSelection({}, {}, {});
   }
+  m_pCanvasStatusRow->SetPath(labels);
 
   UpdateEffectiveStyle();
   UpdateSizeFitPanel();

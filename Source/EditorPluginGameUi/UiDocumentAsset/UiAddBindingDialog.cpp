@@ -26,7 +26,7 @@ namespace
   constexpr float s_fWidth = plEditorUiForm::StackWidth + 2.0f * plEditorUiDialogHost::Padding;
   constexpr float s_fLabelWidth = 120.0f;
   constexpr float s_fTop = 12.0f;
-  constexpr float s_fBottom = 12.0f;
+  constexpr float s_fBottom = 40.0f;
 
   plStringView GetPropertyLabel(plStringView sProperty)
   {
@@ -47,7 +47,7 @@ plUiAddBindingDialog::plUiAddBindingDialog(plArrayPtr<const Element> elements, p
 
   plEditorUiDialogButton buttons[2];
   buttons[0].m_sId = s_szOk;
-  buttons[0].m_sLabel = "OK";
+  buttons[0].m_sLabel = "Bind property";
   buttons[0].m_Role = plEditorUiDialogButton::Role::Accept;
   buttons[1].m_sId = s_szCancel;
   buttons[1].m_sLabel = "Cancel";
@@ -101,6 +101,9 @@ void plUiAddBindingDialog::BuildBody(plUiElement* pBody, const plVec2& vSize)
   pEntry->m_TextColor = plGameUiEditor::XrColor();
   plGameUiEditor::MarkField(pBody, m_EntryRect, m_bEntryMarked ? plEditorUiSeverity::Error : plEditorUiSeverity::None);
   SetToolTip(board, s_szEntries, s_szEntriesToolTip);
+  TextAt(pBody, m_TemplateEntries.IsEmpty() ? "Type a new key. Its preview value appears in Blackboard." :
+    "Type a new key or choose an existing key from the list.",
+    plRectFloat(x, m_EntryRect.y + m_EntryRect.height + 4, vSize.x - 2 * x, 24), Dim(), MinFontSize);
 
   AddBodyToolTips(form.GetToolTips());
 }

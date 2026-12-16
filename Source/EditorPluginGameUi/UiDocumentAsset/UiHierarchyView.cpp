@@ -3,6 +3,7 @@
 #include <EditorPluginGameUi/UiDocumentAsset/UiEngineWidgets.h>
 #include <EditorPluginGameUi/UiDocumentAsset/UiHierarchyView.h>
 #include <EditorUi/Menu.h>
+#include <EditorUi/SearchField.h>
 #include <EditorUi/Surface.h>
 #include <EditorUi/Tree.h>
 #include <Foundation/Algorithm/HashingUtils.h>
@@ -14,7 +15,7 @@
 namespace
 {
   constexpr const char* s_szTreeName = "GameUi.HierarchyTree";
-  constexpr float s_fHeaderHeight = 24.0f;
+  constexpr float s_fHeaderHeight = plEditorUi::ControlHeight + 10.0f;
   constexpr plUInt32 s_uiDeleteId = 100;
 
   enum Column : plUInt32
@@ -141,7 +142,10 @@ public:
     plStringBuilder sText = plTranslate(pObject->GetType()->GetTypeName());
     const plVariant name = pObject->GetTypeAccessor().GetValue("Name");
     if (name.IsA<plString>() && !name.Get<plString>().IsEmpty())
-      sText.AppendFormat(": {}", name.Get<plString>());
+    {
+      out_row.m_sTooltip = sText;
+      sText = name.Get<plString>();
+    }
 
     out_row.m_sText = sText;
     out_row.m_sIcon = plEditorUi::MonochromeIconPath(plGameUiEditor::TypeIconPath(pObject->GetType()));
@@ -222,7 +226,14 @@ public:
 
   void SetToggle(plUInt64 uiItem, plUInt32 uiColumn, bool bOn) override
   {
-    // the marks only show state; Visible and Lock change the element
+    // Follow a binding from the tree without losing the selected widget.
+    if (uiColumn == Column::Bound)
+    {
+      const auto* guid = m_pOwner->m_ItemGuids.GetValue(uiItem);
+      if (guid && m_pOwner->m_OnBinding.IsValid())
+        m_pOwner->m_OnBinding(*guid);
+      return;
+    }
     if (uiColumn != Column::Visible && uiColumn != Column::Locked)
       return;
 
@@ -300,6 +311,11 @@ plUiHierarchyView::plUiHierarchyView(plDocument* pDocument)
     return;
 
   m_pTree = PL_DEFAULT_NEW(plEditorUiTree, *GetSurface(), s_szTreeName, *m_pAdapter);
+  m_pSearch = PL_DEFAULT_NEW(plEditorUiSearchField, *GetSurface(), "Hierarchy.Find");
+  m_pSearch->m_Events.AddEventHandler([this](const plEditorUiSearchFieldEvent& event) {
+    if (event.m_Type == plEditorUiSearchFieldEvent::Type::TextChanged)
+      m_pTree->SetFilter(m_pSearch->GetText());
+  });
   m_pTree->m_Events.AddEventHandler(plMakeDelegate(&plUiHierarchyView::OnTreeEvent, this));
   m_PointerSubscription = GetSurface()->m_PointerEvents.AddEventHandler(plMakeDelegate(&plUiHierarchyView::OnPointer, this));
 }
@@ -339,6 +355,14 @@ void plUiHierarchyView::CollectItems()
   };
 
   collect(collect, GetPropertiesObject(m_pDocument), 0);
+}
+
+void plUiHierarchyView::SetAllExpanded(bool expand)
+{
+  if (expand)
+    m_pTree->ExpandAll();
+  else
+    m_pTree->CollapseAll();
 }
 
 void plUiHierarchyView::Refresh()
@@ -447,13 +471,8 @@ void plUiHierarchyView::BuildDocument()
     pLine->m_vOffsets = plVec4(0, -1, 0, 1);
     pLine->m_Color = Line();
 
-    plStringBuilder sTitle(plTranslate("GameUi.Hierarchy.ColElement"));
-    sTitle.ToUpper();
-
-    auto* pTitle = Text(pHeader, sTitle);
-    pTitle->m_vOffsets = plVec4(10, 0, -60, 0);
-    pTitle->m_uiFontSize = MinFontSize;
-    pTitle->m_Color = Dim();
+    auto* search = m_pSearch->Build(pHeader, "Find widget");
+    plGameUiEditor::Place(search, plRectFloat(6, 5, plMath::Max(1.f, m_vBuiltSize.x - 2 * plEditorUiTree::ColumnWidth - 12), ControlHeight));
 
     const Icon icons[] = {Icon::Visible, Icon::Locked};
     for (plUInt32 i = 0; i < 2; ++i)
@@ -483,6 +502,10 @@ void plUiHierarchyView::OnTreeEvent(const plEditorUiTreeEvent& event)
 {
   switch (event.m_Type)
   {
+    case plEditorUiTreeEvent::Type::ClearFilters:
+      m_pSearch->SetText({});
+      return;
+
     case plEditorUiTreeEvent::Type::SelectionChanged:
     {
       if (m_bSyncing || !m_OnSelectionChanged.IsValid())
