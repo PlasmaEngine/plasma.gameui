@@ -10,7 +10,7 @@
 
 namespace
 {
-  constexpr float s_fGlyph = 6.0f * 16.0f / 10.0f; ///< one glyph of the test font at 16 px
+  constexpr float s_fRichGlyph = 6.0f * 16.0f / 10.0f; ///< one glyph of the test font at 16 px
 
   /// A font with only "続" (U+7D9A), 10 px wide at its 10 px base size, ascent 8 like the test font.
   plUiFontResourceHandle CreateCjkFont()
@@ -170,7 +170,7 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Plain runs measure like plain text")
   {
-    PL_TEST_FLOAT(Width("Options", hFont), 7 * s_fGlyph, 0.01f);
+    PL_TEST_FLOAT(Width("Options", hFont), 7 * s_fRichGlyph, 0.01f);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Sizes share a baseline")
@@ -181,7 +181,7 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
     resolver.Layout(0.0f, 1.0f, layout);
 
     PL_TEST_INT(layout.m_Lines.GetCount(), 1);
-    PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fGlyph + 2 * s_fGlyph, 0.01f);
+    PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fRichGlyph + 2 * s_fRichGlyph, 0.01f);
     PL_TEST_FLOAT(layout.m_Lines[0].m_fAscent, 32.0f * 0.8f, 0.01f); // the big run's ascent
     PL_TEST_FLOAT(layout.m_vSize.y, 32.0f, 0.01f);
   }
@@ -189,15 +189,15 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
   PL_TEST_BLOCK(plTestBlock::Enabled, "Faux bold widens its glyphs")
   {
     const float fBold = 2.0f * plUiRichTextResolver::FauxBoldAmount * 16.0f;
-    PL_TEST_FLOAT(Width("<b>ab</b>", hFont), 2 * (s_fGlyph + fBold), 0.01f);
+    PL_TEST_FLOAT(Width("<b>ab</b>", hFont), 2 * (s_fRichGlyph + fBold), 0.01f);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Wrap across runs")
   {
     plUInt32 uiLines = 0;
-    const float fWidth = Width("aaa <i>bbb</i> ccc", hFont, 8.0f * s_fGlyph, &uiLines);
+    const float fWidth = Width("aaa <i>bbb</i> ccc", hFont, 8.0f * s_fRichGlyph, &uiLines);
     PL_TEST_INT(uiLines, 2);
-    PL_TEST_FLOAT(fWidth, 7 * s_fGlyph, 0.01f);
+    PL_TEST_FLOAT(fWidth, 7 * s_fRichGlyph, 0.01f);
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Images take their size")
@@ -217,10 +217,10 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
 
     plUiRichLayout layout;
     plUiRichTextLayout::Layout(doc, plArrayPtr<const plUiRichLayoutRun>(runs), 0.0f, 1.0f, layout);
-    PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fGlyph + 20.0f, 0.01f);
+    PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fRichGlyph + 20.0f, 0.01f);
 
     // the dots after a cut image are text, from a text run, and never part of a link
-    PL_TEST_BOOL(plUiRichTextLayout::ApplyEllipsis(layout, plArrayPtr<const plUiRichLayoutRun>(runs), plVec2(2 * s_fGlyph + 5.0f, 0.0f)));
+    PL_TEST_BOOL(plUiRichTextLayout::ApplyEllipsis(layout, plArrayPtr<const plUiRichLayoutRun>(runs), plVec2(2 * s_fRichGlyph + 5.0f, 0.0f)));
     const plUiRichPlaced& dot = layout.m_Lines[0].m_Items.PeekBack();
     PL_TEST_INT(dot.m_uiCodepoint, '.');
     PL_TEST_BOOL(dot.m_bEllipsis);
@@ -233,8 +233,8 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
     resolver.Resolve("<b>Einstellungen</b>", true, hFont, 16.0f, 0.0f, 1.0f, true);
     plUiRichLayout layout;
     resolver.Layout(0.0f, 1.0f, layout);
-    PL_TEST_BOOL(plUiRichTextLayout::ApplyEllipsis(layout, resolver.GetRuns(), plVec2(8.0f * s_fGlyph, 0.0f)));
-    PL_TEST_BOOL(layout.m_vSize.x <= 8.0f * s_fGlyph + 0.01f);
+    PL_TEST_BOOL(plUiRichTextLayout::ApplyEllipsis(layout, resolver.GetRuns(), plVec2(8.0f * s_fRichGlyph, 0.0f)));
+    PL_TEST_BOOL(layout.m_vSize.x <= 8.0f * s_fRichGlyph + 0.01f);
     PL_TEST_INT(layout.m_Lines[0].m_Items.PeekBack().m_uiCodepoint, '.');
   }
 
@@ -243,7 +243,7 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
     plUiRichTextResolver resolver;
     resolver.Resolve("Options", true, hFont, 16.0f, 0.0f, 1.0f, true);
     bool bFits = false;
-    const float fScale = resolver.Shrink(false, 1.0f, plVec2(3.5f * s_fGlyph, 1000.0f), 0.25f, bFits);
+    const float fScale = resolver.Shrink(false, 1.0f, plVec2(3.5f * s_fRichGlyph, 1000.0f), 0.25f, bFits);
     PL_TEST_BOOL(bFits);
     PL_TEST_FLOAT(fScale, 0.5f, 0.01f);
   }
@@ -254,7 +254,7 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Layout)
     plUiText* pText = AddText(root, "<size=200%>ab</size>", hFont, true);
     plUiLayoutContext context;
     context.m_bWaitForFonts = true;
-    PL_TEST_FLOAT(plUiLayout::MeasureContent(pText, &context).x, 4 * s_fGlyph, 0.01f);
+    PL_TEST_FLOAT(plUiLayout::MeasureContent(pText, &context).x, 4 * s_fRichGlyph, 0.01f);
   }
 }
 
@@ -273,17 +273,17 @@ PL_CREATE_SIMPLE_TEST(GameUiRichText, Links)
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "A point on the link finds its run")
   {
-    PL_TEST_BOOL(plUiRichTextLayout::HitTest(layout, lineStart, plVec2(6.5f * s_fGlyph, 8.0f), uiLine, uiItem));
+    PL_TEST_BOOL(plUiRichTextLayout::HitTest(layout, lineStart, plVec2(6.5f * s_fRichGlyph, 8.0f), uiLine, uiItem));
     const plUiRichPlaced& placed = layout.m_Lines[uiLine].m_Items[uiItem];
     PL_TEST_STRING(resolver.GetDocument()->m_Runs[placed.m_uiRun].m_Style.m_sLink, "terms");
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "A point before it does not")
   {
-    PL_TEST_BOOL(plUiRichTextLayout::HitTest(layout, lineStart, plVec2(1.5f * s_fGlyph, 8.0f), uiLine, uiItem));
+    PL_TEST_BOOL(plUiRichTextLayout::HitTest(layout, lineStart, plVec2(1.5f * s_fRichGlyph, 8.0f), uiLine, uiItem));
     const plUiRichPlaced& placed = layout.m_Lines[uiLine].m_Items[uiItem];
     PL_TEST_BOOL(resolver.GetDocument()->m_Runs[placed.m_uiRun].m_Style.m_sLink.IsEmpty());
-    PL_TEST_BOOL(!plUiRichTextLayout::HitTest(layout, lineStart, plVec2(1.5f * s_fGlyph, 200.0f), uiLine, uiItem));
+    PL_TEST_BOOL(!plUiRichTextLayout::HitTest(layout, lineStart, plVec2(1.5f * s_fRichGlyph, 200.0f), uiLine, uiItem));
   }
 }
 
@@ -309,7 +309,7 @@ PL_CREATE_SIMPLE_TEST(GameUiFonts, RuntimeFallback)
     const plUiRichPlaced& cjk = layout.m_Lines[0].m_Items[2];
     PL_TEST_BOOL(cjk.m_pGlyph != nullptr);
     PL_TEST_INT(cjk.m_uiFont, 1);
-    PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fGlyph + 16.0f, 0.01f); // same ascent: the fallback draws at 1.6
+    PL_TEST_FLOAT(layout.m_vSize.x, 2 * s_fRichGlyph + 16.0f, 0.01f); // same ascent: the fallback draws at 1.6
   }
 
   PL_TEST_BLOCK(plTestBlock::Enabled, "Text fit lists only characters no font has")
