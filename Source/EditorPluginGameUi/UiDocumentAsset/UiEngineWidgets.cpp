@@ -4,6 +4,7 @@
 #include <EditorPluginGameUi/UiDocumentAsset/UiEngineWidgets.h>
 #include <Foundation/Math/ColorScheme.h>
 #include <GameUiPlugin/Elements/UiElements.h>
+#include <GameUiPlugin/Elements/UiTouchControls.h>
 
 namespace plGameUiEditor
 {
@@ -15,7 +16,11 @@ namespace plGameUiEditor
 
   plString TypeIconPath(const plRTTI* pType)
   {
-    // the order matters: Item List and Text Input derive from types that have their own icon
+    // the order matters: Item List, Text Input and Touch Button derive from types that have their own icon
+    if (pType->IsDerivedFrom<plUiTouchJoystick>())
+      return IconPath("TypeJoystick");
+    if (pType->IsDerivedFrom<plUiTouchButton>())
+      return IconPath("TypeTouchButton");
     if (pType->IsDerivedFrom<plUiItemList>() || pType->IsDerivedFrom<plUiScrollView>())
       return IconPath("TypeList");
     if (pType->IsDerivedFrom<plUiTextInput>())

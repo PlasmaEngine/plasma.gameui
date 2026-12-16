@@ -24,6 +24,7 @@
 #include <GameEngine/Utils/BlackboardTemplateResource.h>
 #include <GameUiPlugin/Components/UiCanvasComponent.h>
 #include <GameUiPlugin/Elements/UiLayout.h>
+#include <GameUiPlugin/Elements/UiTouchControls.h>
 #include <Foundation/Utilities/AssetFileHeader.h>
 #include <GuiFoundation/EngineUi/EngineUiRenderer.h>
 #include <ToolsFoundation/Project/ToolsProject.h>
@@ -2155,6 +2156,11 @@ void plUiDocumentAssetDocumentWindow::GetBindablePropertiesForType(const plRTTI*
   if (pType->IsDerivedFrom<plUiSlider>())
   {
     out_bindingProps.PushBack("ValueBinding"); // two-way: display + drag write
+  }
+
+  if (pType->IsDerivedFrom<plUiTouchJoystick>())
+  {
+    out_bindingProps.PushBack("ValueBinding"); // written: the stick value
   }
 
   if (pType->IsDerivedFrom<plUiItemList>())

@@ -9,6 +9,7 @@
 #include <Foundation/Algorithm/HashingUtils.h>
 #include <Foundation/Strings/TranslationLookup.h>
 #include <GameUiPlugin/Elements/UiElements.h>
+#include <GameUiPlugin/Elements/UiTouchControls.h>
 #include <ToolsFoundation/Document/Document.h>
 #include <ToolsFoundation/Object/DocumentObjectManager.h>
 
@@ -50,6 +51,8 @@ namespace
     {"GameUi.Menu.AddSubDocument", []() { return plGetStaticRTTI<plUiSubDocument>(); }},
     {"GameUi.Menu.AddSpacer", []() { return plGetStaticRTTI<plUiSpacer>(); }},
     {"GameUi.Menu.AddPath", []() { return plGetStaticRTTI<plUiPathElement>(); }},
+    {"GameUi.Menu.AddTouchJoystick", []() { return plGetStaticRTTI<plUiTouchJoystick>(); }},
+    {"GameUi.Menu.AddTouchButton", []() { return plGetStaticRTTI<plUiTouchButton>(); }},
   };
 
   plUInt64 IdOf(const plUuid& guid)
